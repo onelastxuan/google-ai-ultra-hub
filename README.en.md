@@ -60,7 +60,7 @@ Both installers idempotently copy the plugin bundle (`plugin.json`, `assets/`, `
 ### Windows (PowerShell)
 
 ```powershell
-git clone https://github.com/your-username/google-ai-ultra-hub.git
+git clone https://github.com/onelastxuan/google-ai-ultra-hub.git
 cd google-ai-ultra-hub
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
@@ -68,7 +68,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ### macOS / Linux (Bash)
 
 ```bash
-git clone https://github.com/your-username/google-ai-ultra-hub.git
+git clone https://github.com/onelastxuan/google-ai-ultra-hub.git
 cd google-ai-ultra-hub
 bash ./scripts/install.sh
 ```
@@ -93,7 +93,7 @@ Reload or restart Antigravity after installing.
 3. Push the local `main` branch:
 
 ```bash
-git remote add origin https://github.com/<your-username>/google-ai-ultra-hub.git
+git remote add origin https://github.com/onelastxuan/google-ai-ultra-hub.git
 git push -u origin main
 ```
 

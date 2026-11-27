@@ -60,7 +60,7 @@ google-ai-ultra-hub/
 ### Windows (PowerShell)
 
 ```powershell
-git clone https://github.com/your-username/google-ai-ultra-hub.git
+git clone https://github.com/onelastxuan/google-ai-ultra-hub.git
 cd google-ai-ultra-hub
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
@@ -68,12 +68,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ### macOS / Linux (Bash)
 
 ```bash
-git clone https://github.com/your-username/google-ai-ultra-hub.git
+git clone https://github.com/onelastxuan/google-ai-ultra-hub.git
 cd google-ai-ultra-hub
 bash ./scripts/install.sh
 ```
 
-安装完成后，重载或重启 Antigravity 即可生效。建议配合 [chrome-live-for-antigravity](https://github.com/your-username/chrome-live-for-antigravity) 获得最佳后台静默标签页体验。
+安装完成后，重载或重启 Antigravity 即可生效。建议配合 `chrome-live-for-antigravity` 插件获得最佳后台静默标签页体验。
 
 ---
 
@@ -99,7 +99,7 @@ bash ./scripts/install.sh
 3. 在本地仓库目录执行推送：
 
 ```bash
-git remote add origin https://github.com/<your-username>/google-ai-ultra-hub.git
+git remote add origin https://github.com/onelastxuan/google-ai-ultra-hub.git
 git push -u origin main
 ```
 
