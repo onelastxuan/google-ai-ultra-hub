@@ -16,7 +16,7 @@ import {
 
 export const SERVER_INFO = {
   name: "google-ai-ultra-hub",
-  version: "0.2.0",
+  version: "0.2.2",
 };
 
 export const PROTOCOL_VERSION = "2024-11-05";
@@ -45,7 +45,7 @@ export const TOOLS = [
   {
     name: "ultra_stage_asset",
     description:
-      "Validate, compute SHA-256 checksum, and copy a local image or document into the Chrome Live upload staging directory with a collision-safe filename.",
+      "Validate (enforcing a source directory allowlist, extension policy, and size limit), compute SHA-256 checksum, and copy a local image or document into the Chrome Live upload staging directory with a collision-safe filename.",
     inputSchema: {
       type: "object",
       properties: {
@@ -279,6 +279,7 @@ export function createServer(serverOptions = {}) {
           allowedKind: safeArgs.allowedKind ?? "any",
           maxBytes: safeArgs.maxBytes,
           stagingDir: serverOptions.stagingDir,
+          allowedDirs: serverOptions.allowedDirs,
         });
       }
       case "ultra_pipeline_create": {

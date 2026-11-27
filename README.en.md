@@ -1,13 +1,13 @@
 # Google AI Ultra Hub
 
 [![CI](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-v0.2.1-blue.svg)
+![Version](https://img.shields.io/badge/version-v0.2.2-blue.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 ![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933.svg)
 
 [简体中文文档](./README.md)
 
-**Google AI Ultra Hub** (**v0.2.1**) is an Antigravity plugin that unifies Google AI Ultra's exclusive web tools — **Google Flow**, **Google Whisk**, **NotebookLM**, **Google Colab (GPU/TPU CCUs)**, and an **Opus-grade launch copy pipeline** — inside a single conversational workflow, backed by a zero-dependency local **Node.js MCP Server** for driver diagnostics, asset staging, persisted pipeline state machines, and quota ledger tracking.
+**Google AI Ultra Hub** (**v0.2.2**) is an Antigravity plugin that unifies Google AI Ultra's exclusive web tools — **Google Flow**, **Google Whisk**, **NotebookLM**, **Google Colab (GPU/TPU CCUs)**, and a **structured, anti-AI-slop multi-platform launch copy workflow** — inside a single conversational workflow, backed by a zero-dependency local **Node.js MCP Server** for driver diagnostics, asset staging, persisted pipeline state machines, and quota ledger tracking.
 
 Stop juggling browser tabs, losing window focus, or repeating manual UI steps. Run video generation, multi-image remixing, grounded research, and GPU notebook execution quietly from Antigravity.
 
@@ -19,7 +19,7 @@ Stop juggling browser tabs, losing window focus, or repeating manual UI steps. R
 flowchart LR
   AG["Antigravity Agent"] --> HUB["google-ai-ultra-hub"]
 
-  subgraph HUB["google-ai-ultra-hub (v0.2.1)"]
+  subgraph HUB["google-ai-ultra-hub (v0.2.2)"]
     SK["6 Tool Skills (Router, Playbooks & Launch Copy)"]
     MCP["Local MCP Server (Node.js stdio)"]
     STORE["State & Quota Store (~/.google-ai-ultra-hub/state.json)"]
@@ -48,7 +48,7 @@ flowchart LR
   - **Google Flow** (`google-flow`): Text-to-video and frame-to-video (Veo), model/aspect selection, remaining AI Credits check, responsible polling, and clip downloads.
   - **Google Whisk** (`google-whisk`): Upload Subject, Scene, and Style reference images, enter remix prompts, animate outputs, and download results.
   - **NotebookLM** (`google-notebooklm`): Open or create notebooks, upload local PDF/Markdown/TXT sources, add web/YouTube links, ask grounded questions, save Studio notes, and trigger Audio Overviews.
-  - **Automated Launch Copy Pipeline** (`ultra-launch-copy`): Automatically gathers repo/media facts and generates anti-slop, platform-native launch copy for Xiaohongshu, Juejin/Zhihu, Bilibili scripts, X/Reddit, and GitHub Releases in one pass.
+  - **Automated Launch Copy Pipeline** (`ultra-launch-copy`): A structured, anti-AI-slop multi-platform launch copy workflow executed by whichever model is active in the current Antigravity session (users who prefer Claude Opus's writing style can manually select Opus before running it); automatically gathers repo/media facts and generates platform-native copy for Xiaohongshu, Juejin/Zhihu, Bilibili scripts, X/Reddit, and GitHub Releases in one pass.
   - **Google Colab** (`google-colab`): Switch to GPU/TPU runtimes (leveraging Ultra's 2,000 monthly CCUs), run cells, inspect outputs, and cleanly disconnect runtimes afterward to prevent CCU waste.
   - **Unified Hub & Status Router** (`ai-ultra-hub`): Cross-tool pipelines (e.g., Whisk keyframe -> Flow video) and read-only AI Credits / plan checks via Flow or `https://one.google.com`.
 - **Zero-Dependency Local MCP Server (`mcp-server/`)**:
@@ -70,7 +70,7 @@ flowchart LR
 | Tool | Purpose | Key Parameters |
 |---|---|---|
 | `ultra_check_drivers` | Probes Chrome Live (`127.0.0.1:28196/health`) and returns `chrome-live-ready`, `chrome-live-extension-disconnected`, or `fallback-builtin-browser` diagnostics | `chromeLiveUrl?`, `timeoutMs?` |
-| `ultra_stage_asset` | Validates file existence, size cap (default 50MB), and allowed extensions (`image` / `document` / `any`), hashes with SHA-256, and stages to `~/.chrome-live-antigravity/uploads/<name>-<hash8><ext>` | `sourcePath`, `target?`, `allowedKind?`, `maxBytes?` |
+| `ultra_stage_asset` | Enforces a source directory allowlist (defaults to `process.cwd()`, `Desktop`/`Downloads`/`Pictures`/`Documents`, `~/.chrome-live-antigravity/uploads`, and `~/.google-ai-ultra-hub`; configurable via `ULTRA_HUB_ALLOWED_DIRS`), validates file existence, size cap (default 50MB), and allowed extensions (`image` / `document` / `any`), hashes with SHA-256, and stages to `~/.chrome-live-antigravity/uploads/<name>-<hash8><ext>` | `sourcePath`, `target?`, `allowedKind?`, `maxBytes?` |
 | `ultra_pipeline_create` | Creates a persisted multi-step workflow run (`whisk_to_flow`, `notebooklm_to_colab`, `flow_batch`, or custom) | `workflow`, `title?`, `steps?`, `id?`, `metadata?` |
 | `ultra_pipeline_update` | Updates a step (`pending \| running \| completed \| failed`), attaches artifact paths, records errors, and tracks retries | `pipelineId`, `status`, `stepName?`, `stepIndex?`, `artifact?`, `error?`, `incrementRetry?` |
 | `ultra_pipeline_status` | Queries a specific `pipelineId` or lists recent persisted pipeline runs | `pipelineId?`, `status?`, `workflow?`, `limit?` |

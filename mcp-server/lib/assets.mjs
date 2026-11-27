@@ -24,6 +24,74 @@ export function resolveStagingDir(options = {}) {
   return path.resolve(dir);
 }
 
+function resolveRealOrAbsolute(targetPath) {
+  const abs = path.resolve(targetPath);
+  try {
+    return fs.realpathSync(abs);
+  } catch (err) {
+    if (!err || err.code !== "ENOENT") {
+      throw err;
+    }
+    try {
+      const linkTarget = fs.readlinkSync(abs);
+      return resolveRealOrAbsolute(path.resolve(path.dirname(abs), linkTarget));
+    } catch {
+      // Not a symlink; resolve the nearest existing ancestor instead.
+    }
+    const parent = path.dirname(abs);
+    if (parent === abs) {
+      return abs;
+    }
+    return path.join(resolveRealOrAbsolute(parent), path.basename(abs));
+  }
+}
+
+export function getDefaultAllowedDirs() {
+  const home = os.homedir();
+  return [
+    process.cwd(),
+    path.join(home, "Desktop"),
+    path.join(home, "Downloads"),
+    path.join(home, "Pictures"),
+    path.join(home, "Documents"),
+    path.join(home, ".chrome-live-antigravity", "uploads"),
+    path.join(home, ".google-ai-ultra-hub"),
+  ];
+}
+
+export function resolveAllowedDirs(options = {}) {
+  let rawDirs;
+  if (Array.isArray(options.allowedDirs)) {
+    rawDirs = options.allowedDirs;
+  } else if (
+    typeof process.env.ULTRA_HUB_ALLOWED_DIRS === "string" &&
+    process.env.ULTRA_HUB_ALLOWED_DIRS.trim().length > 0
+  ) {
+    rawDirs = process.env.ULTRA_HUB_ALLOWED_DIRS.split(path.delimiter)
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+  } else {
+    rawDirs = getDefaultAllowedDirs();
+  }
+
+  return rawDirs
+    .filter((dir) => typeof dir === "string" && dir.trim().length > 0)
+    .map((dir) => resolveRealOrAbsolute(dir));
+}
+
+function normalizeForCompare(targetPath) {
+  const resolved = path.resolve(targetPath);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function isPathWithinDir(targetPath, dirPath) {
+  const normTarget = normalizeForCompare(targetPath);
+  const normDir = normalizeForCompare(dirPath);
+  const rel = path.relative(normDir, normTarget);
+  if (rel === "") return true;
+  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
 function sanitizeBaseName(baseName) {
   const cleaned = baseName
     .replace(/[^a-zA-Z0-9._-]+/g, "_")
@@ -50,6 +118,7 @@ export async function stageAsset({
   allowedKind = "any",
   maxBytes = DEFAULT_MAX_BYTES,
   stagingDir,
+  allowedDirs,
 } = {}) {
   if (!sourcePath || typeof sourcePath !== "string" || !sourcePath.trim()) {
     throw new Error("sourcePath is required and must be a non-empty string");
@@ -63,7 +132,18 @@ export async function stageAsset({
     throw new Error("maxBytes must be a positive number");
   }
 
-  const resolvedSource = path.resolve(sourcePath);
+  const resolvedAllowedDirs = resolveAllowedDirs({ allowedDirs });
+  const resolvedSource = resolveRealOrAbsolute(sourcePath);
+
+  const isAllowed = resolvedAllowedDirs.some((dir) =>
+    isPathWithinDir(resolvedSource, dir)
+  );
+  if (!isAllowed) {
+    throw new Error(
+      `Source path is outside allowed staging directories. Resolved path "${resolvedSource}" is not within: ${resolvedAllowedDirs.join(", ")}. Set ULTRA_HUB_ALLOWED_DIRS to permit additional source directories.`
+    );
+  }
+
   let stat;
   try {
     stat = await fsp.stat(resolvedSource);

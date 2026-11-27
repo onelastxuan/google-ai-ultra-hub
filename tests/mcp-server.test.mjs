@@ -52,6 +52,7 @@ describe("assets.mjs - stageAsset", () => {
       target: "flow",
       allowedKind: "image",
       stagingDir,
+      allowedDirs: [workDir],
     });
 
     assert.equal(result.sha256, expectedSha);
@@ -73,6 +74,7 @@ describe("assets.mjs - stageAsset", () => {
         stageAsset({
           sourcePath: path.join(workDir, "nonexistent.png"),
           stagingDir,
+          allowedDirs: [workDir],
         }),
       /does not exist/i
     );
@@ -85,6 +87,7 @@ describe("assets.mjs - stageAsset", () => {
           sourcePath: exeFile,
           allowedKind: "any",
           stagingDir,
+          allowedDirs: [workDir],
         }),
       /Disallowed file extension/i
     );
@@ -97,6 +100,7 @@ describe("assets.mjs - stageAsset", () => {
           sourcePath: pdfFile,
           allowedKind: "image",
           stagingDir,
+          allowedDirs: [workDir],
         }),
       /Disallowed file extension/i
     );
@@ -110,9 +114,103 @@ describe("assets.mjs - stageAsset", () => {
           allowedKind: "document",
           maxBytes: 8,
           stagingDir,
+          allowedDirs: [workDir],
         }),
       /exceeds maximum allowed limit/i
     );
+  });
+
+  it("enforces source directory allowlist, blocks '..' traversal / sibling dirs, and respects ULTRA_HUB_ALLOWED_DIRS", async () => {
+    const allowedDir = await makeTempDir("ultra-hub-allowed-");
+    const siblingDir = await makeTempDir("ultra-hub-outside-");
+    const stagingDir = path.join(allowedDir, "staging");
+
+    const allowedFile = path.join(allowedDir, "inside.png");
+    await fs.writeFile(allowedFile, "inside-png");
+
+    const outsideFile = path.join(siblingDir, "secret.png");
+    await fs.writeFile(outsideFile, "outside-png");
+
+    // 1. Default allowlist (no allowedDirs, no ULTRA_HUB_ALLOWED_DIRS) rejects temp dir
+    const prevAllowedEnv = process.env.ULTRA_HUB_ALLOWED_DIRS;
+    delete process.env.ULTRA_HUB_ALLOWED_DIRS;
+    try {
+      await assert.rejects(
+        () =>
+          stageAsset({
+            sourcePath: outsideFile,
+            allowedKind: "image",
+            stagingDir,
+          }),
+        /Source path is outside allowed staging directories/i
+      );
+
+      // 2. ULTRA_HUB_ALLOWED_DIRS permits staging from configured directory
+      process.env.ULTRA_HUB_ALLOWED_DIRS = allowedDir;
+      const stagedViaEnv = await stageAsset({
+        sourcePath: allowedFile,
+        allowedKind: "image",
+        stagingDir,
+      });
+      assert.match(stagedViaEnv.fileName, /^inside-[0-9a-f]{8}\.png$/);
+
+      // 3. Rejects sibling directory and '..' path traversal outside allowlist
+      await assert.rejects(
+        () =>
+          stageAsset({
+            sourcePath: outsideFile,
+            allowedKind: "image",
+            stagingDir,
+            allowedDirs: [allowedDir],
+          }),
+        /Source path is outside allowed staging directories/i
+      );
+
+      const traversalPath = path.join(
+        allowedDir,
+        "..",
+        path.basename(siblingDir),
+        "secret.png"
+      );
+      await assert.rejects(
+        () =>
+          stageAsset({
+            sourcePath: traversalPath,
+            allowedKind: "image",
+            stagingDir,
+            allowedDirs: [allowedDir],
+          }),
+        /Source path is outside allowed staging directories/i
+      );
+
+      // 4. Rejects symlink pointing outside allowlist (when OS permits symlink creation)
+      const symlinkPath = path.join(allowedDir, "escape-link.png");
+      let symlinkCreated = false;
+      try {
+        await fs.symlink(outsideFile, symlinkPath);
+        symlinkCreated = true;
+      } catch {
+        // Unprivileged Windows environments may disallow symlinks (EPERM)
+      }
+      if (symlinkCreated) {
+        await assert.rejects(
+          () =>
+            stageAsset({
+              sourcePath: symlinkPath,
+              allowedKind: "image",
+              stagingDir,
+              allowedDirs: [allowedDir],
+            }),
+          /Source path is outside allowed staging directories/i
+        );
+      }
+    } finally {
+      if (prevAllowedEnv === undefined) {
+        delete process.env.ULTRA_HUB_ALLOWED_DIRS;
+      } else {
+        process.env.ULTRA_HUB_ALLOWED_DIRS = prevAllowedEnv;
+      }
+    }
   });
 });
 
@@ -314,6 +412,7 @@ describe("index.mjs - MCP JSON-RPC 2.0 dispatch & dual stdio framing", () => {
     const server = createServer({
       dataDir,
       stagingDir,
+      allowedDirs: [tempRoot],
       chromeLiveUrl: "http://127.0.0.1:1/health",
       timeoutMs: 300,
     });
@@ -326,7 +425,7 @@ describe("index.mjs - MCP JSON-RPC 2.0 dispatch & dual stdio framing", () => {
     });
     assert.equal(initRes.id, 1);
     assert.equal(initRes.result.serverInfo.name, "google-ai-ultra-hub");
-    assert.equal(initRes.result.serverInfo.version, "0.2.0");
+    assert.equal(initRes.result.serverInfo.version, "0.2.2");
 
     const notifRes = await server.handleRpcMessage({
       jsonrpc: "2.0",
