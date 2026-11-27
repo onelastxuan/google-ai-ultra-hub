@@ -21,6 +21,7 @@ Operate Google AI Ultra's exclusive web suite from Antigravity without manually 
 | PDF/URL/YouTube research, grounded Q&A, Audio Overview | **NotebookLM** | `https://notebooklm.google.com` | `google-notebooklm` |
 | GPU/TPU notebook execution, Ultra 2,000 monthly CCU | **Google Colab** | `https://colab.research.google.com` | `google-colab` |
 | AI Ultra tier or AI Credits balance (read-only) | **Google One / Flow** | `https://one.google.com` or Flow header badge | Handle directly below |
+| Multi-platform launch copy, demo scripts & Release notes | **Launch Copy Pipeline** | Local repo / Whisk & Flow outputs | `ultra-launch-copy` |
 
 > **Rule:** For single-tool tasks, immediately read and follow that tool's dedicated `SKILL.md`. Use this hub skill for initial driver diagnostics, asset staging, AI Credits / CCU ledger logging, or persisted cross-tool pipelines.
 

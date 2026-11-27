@@ -1,13 +1,13 @@
 # Google AI Ultra Hub
 
 [![CI](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-v0.2.0-blue.svg)
+![Version](https://img.shields.io/badge/version-v0.2.1-blue.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 ![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933.svg)
 
 [English Documentation](./README.en.md)
 
-**Google AI Ultra Hub** 是一个专为 Antigravity 打造的插件（**v0.2.0**），将 **Google AI Ultra** 会员专属的网页端权益工具——**Google Flow**、**Google Whisk**、**NotebookLM** 与 **Google Colab (GPU/TPU CCU)**——统一整合到对话工作流中，并内置零依赖本地 **Node.js MCP Server** 提供驱动诊断、资产校验暂存、跨工具流水线状态机与额度账本能力。
+**Google AI Ultra Hub** 是一个专为 Antigravity 打造的插件（**v0.2.1**），将 **Google AI Ultra** 会员专属的网页端权益工具——**Google Flow**、**Google Whisk**、**NotebookLM**、**Google Colab (GPU/TPU CCU)** 与 **Opus 级自动化宣发文案流水线**——统一整合到对话工作流中，并内置零依赖本地 **Node.js MCP Server** 提供驱动诊断、资产校验暂存、跨工具流水线状态机与额度账本能力。
 
 无需在十几个浏览器标签页之间来回切换，也无需重复登录或中断当前窗口焦点，即可在后台静默完成视频生成、图像混搭、资料分析与 GPU 算力调度。
 
@@ -19,8 +19,8 @@
 flowchart LR
   AG["Antigravity Agent"] --> HUB["google-ai-ultra-hub"]
 
-  subgraph HUB["google-ai-ultra-hub (v0.2.0)"]
-    SK["5 Tool Skills (Router & Playbooks)"]
+  subgraph HUB["google-ai-ultra-hub (v0.2.1)"]
+    SK["6 Tool Skills (Router, Playbooks & Launch Copy)"]
     MCP["Local MCP Server (Node.js stdio)"]
     STORE["State & Quota Store (~/.google-ai-ultra-hub/state.json)"]
     MCP <--> STORE
@@ -48,6 +48,7 @@ flowchart LR
   - **Google Flow** (`google-flow`)：文生视频 / 图生视频 (Veo)、模型选择、剩余 AI Credits 查询、成品下载。
   - **Google Whisk** (`google-whisk`)：上传 Subject（主体）/ Scene（场景）/ Style（风格）参考图进行图像混搭、动画化与结果下载。
   - **NotebookLM** (`google-notebooklm`)：新建/打开笔记本、上传本地 PDF/Markdown/TXT 或网页与 YouTube 链接、带引用问答、笔记沉淀与 Audio Overview（音频概览）生成。
+  - **自动化宣发文案流水线** (`ultra-launch-copy`)：自动采集仓库/作品事实，按 Opus 级去 AI 味编辑规范一键输出小红书、掘金/知乎、B 站分镜、X/Reddit 与 GitHub Release 全平台文案。
   - **Google Colab** (`google-colab`)：切换 GPU/TPU 运行时（高效利用 Ultra 每月 2,000 CCU 额度）、运行单元格、提取输出，并在完成后自动断开运行时避免浪费算力。
   - **统一路由与状态总控** (`ai-ultra-hub`)：自动调度多工具串联流程，并在 `https://one.google.com` 或 Flow 内只读查询 AI Credits 与订阅状态。
 - **零依赖本地 MCP Server (`mcp-server/`)**：
