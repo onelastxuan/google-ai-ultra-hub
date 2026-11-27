@@ -1,7 +1,7 @@
 {
   "name": "google-ai-ultra-hub",
   "displayName": "Google AI Ultra Hub",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Operate Google AI Ultra exclusive web tools (Flow, Whisk, NotebookLM, Colab) plus a structured anti-slop launch copy workflow directly from Antigravity with a local MCP state/asset/quota server.",
   "logo": "assets/logo.svg",
   "author": {

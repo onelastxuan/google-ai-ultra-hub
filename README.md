@@ -1,7 +1,7 @@
 # Google AI Ultra Hub
 
 [![CI](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-v0.2.2-blue.svg)
+![Version](https://img.shields.io/badge/version-v0.2.3-blue.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 ![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933.svg)
 
@@ -102,7 +102,13 @@ google-ai-ultra-hub/
 │   ├── google-flow/SKILL.md         # Google Flow 操作手册
 │   ├── google-whisk/SKILL.md        # Google Whisk 操作手册
 │   ├── google-notebooklm/SKILL.md   # NotebookLM 操作手册
-│   └── google-colab/SKILL.md        # Google Colab GPU/CCU 操作手册
+│   ├── google-colab/SKILL.md        # Google Colab GPU/CCU 操作手册
+│   └── ultra-launch-copy/SKILL.md   # 结构化去 AI 味多平台宣发文案流程
+├── tools/
+│   └── chrome-live-setup/
+│       ├── ChromeLiveAutoSetup.cs   # Windows 原生 WinForms 图形装载向导源码（零依赖）
+│       ├── build.ps1                # 使用系统自带 csc.exe 一键编译 ChromeLiveAutoSetup.exe
+│       └── README.md                # 向导使用与编译说明
 ├── scripts/
 │   ├── install.ps1                  # Windows 一键安装脚本
 │   └── install.sh                   # macOS / Linux 一键安装脚本
@@ -113,6 +119,22 @@ google-ai-ultra-hub/
 ├── LICENSE                          # MIT 许可证
 └── .gitignore
 ```
+
+---
+
+## Windows 一键装载 Chrome Live 向导（`ChromeLiveAutoSetup.exe`）
+
+很多 Windows 用户在接入 `chrome-live-for-antigravity` 时容易卡在 **Node/Git 环境准备** 或 **找不到 `.gemini` 隐藏目录下的 `extension/` 文件夹**。本仓库自带零外部依赖的原生 WinForms 图形向导 [tools/chrome-live-setup](./tools/chrome-live-setup/README.md)：
+
+* **直接下载**：前往 [Releases](https://github.com/onelastxuan/google-ai-ultra-hub/releases/latest) 下载 `ChromeLiveAutoSetup.exe`（约 35 KB，Win10/11 双击即用）。
+* **自行编译**：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\tools\chrome-live-setup\build.ps1
+  ```
+* **自动完成 + 合规人工交接**：
+  1. 自动检查 `Node.js >= 20` 与 `Git`（缺失可一键调用 `winget` 安装），自动克隆 `chrome-live-for-antigravity`、执行 `setup` / `install --with-plugin` 并启动本地守护进程。
+  2. **绝不篡改 Chrome 安全配置**：卡在浏览器扩展加载步骤时，自动把隐藏的 `extension` 目录复制到剪贴板、提供一键打开 `chrome://extensions`（或 Edge 扩展页）与 `extension` 文件夹（可直接拖入），并在置顶窗口中每秒轮询 `/api/health`（带 HMAC-SHA256 签名），扩展连上立刻亮绿灯提示完成。
+  3. 支持命令行自检：`ChromeLiveAutoSetup.exe --check status.json`（退出码 `0` = 已连接，`2` = 守护进程在线但扩展未加载，`3` = 守护进程未启动）。
 
 ---
 

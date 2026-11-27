@@ -1,7 +1,7 @@
 # Google AI Ultra Hub
 
 [![CI](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-v0.2.2-blue.svg)
+![Version](https://img.shields.io/badge/version-v0.2.3-blue.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 ![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933.svg)
 
@@ -102,7 +102,13 @@ google-ai-ultra-hub/
 │   ├── google-flow/SKILL.md         # Google Flow operational playbook
 │   ├── google-whisk/SKILL.md        # Google Whisk operational playbook
 │   ├── google-notebooklm/SKILL.md   # NotebookLM operational playbook
-│   └── google-colab/SKILL.md        # Google Colab GPU/CCU playbook
+│   ├── google-colab/SKILL.md        # Google Colab GPU/CCU playbook
+│   └── ultra-launch-copy/SKILL.md   # Structured anti-slop launch copy workflow
+├── tools/
+│   └── chrome-live-setup/
+│       ├── ChromeLiveAutoSetup.cs   # Zero-dependency Windows WinForms setup wizard source
+│       ├── build.ps1                # Compiles ChromeLiveAutoSetup.exe via built-in csc.exe
+│       └── README.md                # Wizard usage & build instructions
 ├── scripts/
 │   ├── install.ps1                  # Windows PowerShell installer
 │   └── install.sh                   # macOS / Linux Bash installer
@@ -113,6 +119,22 @@ google-ai-ultra-hub/
 ├── LICENSE                          # MIT License
 └── .gitignore
 ```
+
+---
+
+## Windows Chrome Live Setup Wizard (`ChromeLiveAutoSetup.exe`)
+
+Many Windows users get stuck setting up `chrome-live-for-antigravity` because of Node/Git prerequisites or locating the hidden `.gemini/.../extension` folder. This repo includes a zero-dependency native Windows GUI wizard ([tools/chrome-live-setup](./tools/chrome-live-setup/README.md)):
+
+* **Download**: Grab `ChromeLiveAutoSetup.exe` (~35 KB, no extra runtime needed on Windows 10/11) from the latest [GitHub Release](https://github.com/onelastxuan/google-ai-ultra-hub/releases/latest).
+* **Build from source**:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\tools\chrome-live-setup\build.ps1
+  ```
+* **Automates what's safe, hands off cleanly for Chrome's security gate**:
+  1. Auto-checks `Node.js >= 20` & `Git` (with optional `winget` install), clones `chrome-live-for-antigravity`, runs `setup` / `install --with-plugin`, and starts the local daemon.
+  2. **Never tampers with Chrome security settings**: copies the hidden `extension` directory path to the clipboard, offers one-click buttons to open `chrome://extensions` (or `edge://extensions`) and the `extension` folder (drag-and-drop ready), and polls `/api/health` (HMAC-SHA256 signed) every 1.5s until the status banner turns green.
+  3. Supports non-interactive diagnostics via `ChromeLiveAutoSetup.exe --check status.json` (exit `0` = connected, `2` = daemon up / extension disconnected, `3` = daemon unreachable).
 
 ---
 

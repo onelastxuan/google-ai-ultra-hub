@@ -16,3 +16,6 @@ uploads/
 # Local Secrets
 .env
 .env.*
+
+# Build Artifacts
+tools/chrome-live-setup/dist/
