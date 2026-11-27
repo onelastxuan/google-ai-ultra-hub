@@ -9,7 +9,9 @@ description: >-
 
 # Google Whisk Playbook
 
-Automate multi-image concept remixing in **Google Whisk** (`https://labs.google/fx/tools/whisk`) using the user's signed-in Google session.
+Automate multi-image concept remixing in **Google Whisk** (`https://labs.google/fx/tools/whisk`, which now redirects into **Google Flow Studio** at `https://flow.google.com/?from=whisk` using Image + Ingredients mode) using the user's signed-in Google session.
+
+> **2026 UI Note:** Opening `https://labs.google/fx/tools/whisk` redirects directly to `https://flow.google.com/?from=whisk`. When redirected to Flow, follow `google-flow`'s **Image (Nano Banana) + Ingredients** fast path (`New project` -> attach Subject/Scene/Style images via `Add ingredients to the prompt box` -> enter prompt -> `Start generation`).
 
 ## 1. Session Bootstrap (Turn 1)
 

@@ -148,6 +148,7 @@ function createEmptyState() {
       flow_credits: [],
       colab_ccu: [],
     },
+    familyUsage: [],
   };
 }
 
@@ -165,6 +166,9 @@ function normalizeState(raw) {
         base.quota[kind] = raw.quota[kind];
       }
     }
+  }
+  if (Array.isArray(raw.familyUsage)) {
+    base.familyUsage = raw.familyUsage;
   }
   return base;
 }
@@ -554,4 +558,288 @@ export async function getQuotaSummary({ kind } = {}, options = {}) {
     flow_credits: summarizeSeries(state.quota.flow_credits),
     colab_ccu: summarizeSeries(state.quota.colab_ccu),
   };
+}
+
+const MAX_FAMILY_USAGE_SNAPSHOTS = 200;
+
+function validateOptionalNonNegativeNumber(value, fieldName) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`${fieldName} must be a finite non-negative number when provided`);
+  }
+  return value;
+}
+
+function normalizeFamilyMember(member, idx) {
+  if (!member || typeof member !== "object" || Array.isArray(member)) {
+    throw new Error(`members[${idx}] must be an object`);
+  }
+  const name = typeof member.name === "string" ? member.name.trim() : "";
+  if (!name) {
+    throw new Error(`members[${idx}].name must be a non-empty string`);
+  }
+  const email =
+    typeof member.email === "string" && member.email.trim() ? member.email.trim() : null;
+  const role =
+    typeof member.role === "string" && member.role.trim() ? member.role.trim() : null;
+  const aiCreditsUsed = validateOptionalNonNegativeNumber(
+    member.aiCreditsUsed,
+    `members[${idx}].aiCreditsUsed`
+  );
+  const storageUsedGb = validateOptionalNonNegativeNumber(
+    member.storageUsedGb,
+    `members[${idx}].storageUsedGb`
+  );
+
+  return {
+    name,
+    email,
+    role,
+    aiCreditsUsed,
+    storageUsedGb,
+  };
+}
+
+export function summarizeFamilyUsage(snapshots) {
+  if (!Array.isArray(snapshots) || snapshots.length === 0) {
+    return {
+      snapshotCount: 0,
+      latestTimestamp: null,
+      previousTimestamp: null,
+      totals: {
+        totalAiCreditsUsed: null,
+        totalAiCreditsLimit: null,
+        totalStorageUsedGb: null,
+        totalStorageLimitGb: null,
+      },
+      leaderboard: [],
+    };
+  }
+
+  const latest = snapshots[snapshots.length - 1];
+  const previous = snapshots.length >= 2 ? snapshots[snapshots.length - 2] : null;
+  const latestMembers = Array.isArray(latest.members) ? latest.members : [];
+  const previousMembers = previous && Array.isArray(previous.members) ? previous.members : [];
+
+  const prevByEmail = new Map();
+  const prevByName = new Map();
+  for (const pm of previousMembers) {
+    if (!pm || typeof pm !== "object") continue;
+    if (typeof pm.email === "string" && pm.email.trim()) {
+      prevByEmail.set(pm.email.trim().toLowerCase(), pm);
+    }
+    if (typeof pm.name === "string" && pm.name.trim()) {
+      prevByName.set(pm.name.trim().toLowerCase(), pm);
+    }
+  }
+
+  let hasMemberAiCredits = false;
+  let sumMemberAiCredits = 0;
+  let hasMemberStorage = false;
+  let sumMemberStorage = 0;
+
+  for (const m of latestMembers) {
+    if (typeof m.aiCreditsUsed === "number" && Number.isFinite(m.aiCreditsUsed)) {
+      hasMemberAiCredits = true;
+      sumMemberAiCredits += m.aiCreditsUsed;
+    }
+    if (typeof m.storageUsedGb === "number" && Number.isFinite(m.storageUsedGb)) {
+      hasMemberStorage = true;
+      sumMemberStorage += m.storageUsedGb;
+    }
+  }
+
+  const totalAiCreditsUsed =
+    typeof latest.totalAiCreditsUsed === "number" && Number.isFinite(latest.totalAiCreditsUsed)
+      ? latest.totalAiCreditsUsed
+      : hasMemberAiCredits
+        ? Number(sumMemberAiCredits.toFixed(4))
+        : null;
+
+  const totalStorageUsedGb =
+    typeof latest.totalStorageUsedGb === "number" && Number.isFinite(latest.totalStorageUsedGb)
+      ? latest.totalStorageUsedGb
+      : hasMemberStorage
+        ? Number(sumMemberStorage.toFixed(4))
+        : null;
+
+  const totalAiCreditsLimit =
+    typeof latest.totalAiCreditsLimit === "number" && Number.isFinite(latest.totalAiCreditsLimit)
+      ? latest.totalAiCreditsLimit
+      : null;
+
+  const totalStorageLimitGb =
+    typeof latest.totalStorageLimitGb === "number" && Number.isFinite(latest.totalStorageLimitGb)
+      ? latest.totalStorageLimitGb
+      : null;
+
+  const aiDenominator =
+    typeof totalAiCreditsUsed === "number" && totalAiCreditsUsed > 0
+      ? totalAiCreditsUsed
+      : sumMemberAiCredits > 0
+        ? sumMemberAiCredits
+        : null;
+
+  const storageDenominator =
+    typeof totalStorageUsedGb === "number" && totalStorageUsedGb > 0
+      ? totalStorageUsedGb
+      : sumMemberStorage > 0
+        ? sumMemberStorage
+        : null;
+
+  const leaderboard = latestMembers.map((m) => {
+    const emailKey = typeof m.email === "string" && m.email.trim() ? m.email.trim().toLowerCase() : null;
+    const nameKey = typeof m.name === "string" && m.name.trim() ? m.name.trim().toLowerCase() : null;
+    const prevMember =
+      (emailKey ? prevByEmail.get(emailKey) : null) ||
+      (nameKey ? prevByName.get(nameKey) : null) ||
+      null;
+
+    const aiCreditsUsed =
+      typeof m.aiCreditsUsed === "number" && Number.isFinite(m.aiCreditsUsed)
+        ? m.aiCreditsUsed
+        : null;
+    const storageUsedGb =
+      typeof m.storageUsedGb === "number" && Number.isFinite(m.storageUsedGb)
+        ? m.storageUsedGb
+        : null;
+
+    const aiCreditsSharePct =
+      aiCreditsUsed !== null
+        ? aiDenominator
+          ? Number(((aiCreditsUsed / aiDenominator) * 100).toFixed(2))
+          : 0
+        : null;
+
+    const storageSharePct =
+      storageUsedGb !== null
+        ? storageDenominator
+          ? Number(((storageUsedGb / storageDenominator) * 100).toFixed(2))
+          : 0
+        : null;
+
+    const aiCreditsDeltaSincePrevious =
+      prevMember &&
+      aiCreditsUsed !== null &&
+      typeof prevMember.aiCreditsUsed === "number" &&
+      Number.isFinite(prevMember.aiCreditsUsed)
+        ? Number((aiCreditsUsed - prevMember.aiCreditsUsed).toFixed(4))
+        : null;
+
+    const storageDeltaSincePrevious =
+      prevMember &&
+      storageUsedGb !== null &&
+      typeof prevMember.storageUsedGb === "number" &&
+      Number.isFinite(prevMember.storageUsedGb)
+        ? Number((storageUsedGb - prevMember.storageUsedGb).toFixed(4))
+        : null;
+
+    return {
+      name: m.name,
+      email: m.email ?? null,
+      role: m.role ?? null,
+      aiCreditsUsed,
+      aiCreditsSharePct,
+      aiCreditsDeltaSincePrevious,
+      storageUsedGb,
+      storageSharePct,
+      storageDeltaSincePrevious,
+    };
+  });
+
+  leaderboard.sort((a, b) => {
+    const aCredits = a.aiCreditsUsed !== null ? a.aiCreditsUsed : -1;
+    const bCredits = b.aiCreditsUsed !== null ? b.aiCreditsUsed : -1;
+    if (bCredits !== aCredits) {
+      return bCredits - aCredits;
+    }
+    const aStorage = a.storageUsedGb !== null ? a.storageUsedGb : -1;
+    const bStorage = b.storageUsedGb !== null ? b.storageUsedGb : -1;
+    if (bStorage !== aStorage) {
+      return bStorage - aStorage;
+    }
+    return String(a.name).localeCompare(String(b.name));
+  });
+
+  return {
+    snapshotCount: snapshots.length,
+    latestTimestamp: latest.timestamp ?? null,
+    previousTimestamp: previous ? previous.timestamp ?? null : null,
+    totals: {
+      totalAiCreditsUsed,
+      totalAiCreditsLimit,
+      totalStorageUsedGb,
+      totalStorageLimitGb,
+    },
+    leaderboard,
+  };
+}
+
+export async function logFamilyUsage(
+  {
+    members,
+    totalAiCreditsUsed,
+    totalAiCreditsLimit,
+    totalStorageUsedGb,
+    totalStorageLimitGb,
+    source,
+    note,
+    timestamp,
+  } = {},
+  options = {}
+) {
+  if (!Array.isArray(members) || members.length === 0) {
+    throw new Error("members must be a non-empty array");
+  }
+
+  const normalizedMembers = members.map((member, idx) => normalizeFamilyMember(member, idx));
+  const validatedTotals = {
+    totalAiCreditsUsed: validateOptionalNonNegativeNumber(
+      totalAiCreditsUsed,
+      "totalAiCreditsUsed"
+    ),
+    totalAiCreditsLimit: validateOptionalNonNegativeNumber(
+      totalAiCreditsLimit,
+      "totalAiCreditsLimit"
+    ),
+    totalStorageUsedGb: validateOptionalNonNegativeNumber(
+      totalStorageUsedGb,
+      "totalStorageUsedGb"
+    ),
+    totalStorageLimitGb: validateOptionalNonNegativeNumber(
+      totalStorageLimitGb,
+      "totalStorageLimitGb"
+    ),
+  };
+
+  const ts =
+    timestamp && Number.isFinite(Date.parse(timestamp))
+      ? new Date(timestamp).toISOString()
+      : new Date().toISOString();
+
+  return withStateLock(async () => {
+    const state = await loadState(options);
+    const entry = {
+      timestamp: ts,
+      members: normalizedMembers,
+      ...validatedTotals,
+      note: note ? String(note) : null,
+      source: source ? String(source) : null,
+    };
+
+    state.familyUsage.push(entry);
+    if (state.familyUsage.length > MAX_FAMILY_USAGE_SNAPSHOTS) {
+      state.familyUsage = state.familyUsage.slice(-MAX_FAMILY_USAGE_SNAPSHOTS);
+    }
+
+    await saveState(state, options);
+    return summarizeFamilyUsage(state.familyUsage);
+  }, options);
+}
+
+export async function getFamilyUsageSummary(options = {}) {
+  const state = await loadState(options);
+  return summarizeFamilyUsage(state.familyUsage);
 }

@@ -6,17 +6,24 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { stageAsset } from "./lib/assets.mjs";
 import { checkDrivers } from "./lib/drivers.mjs";
 import {
+  listPrompts,
+  recommendAndFillPrompt,
+  saveCustomPrompt,
+} from "./lib/prompts.mjs";
+import {
   createPipeline,
+  getFamilyUsageSummary,
   getPipeline,
   getQuotaSummary,
   listPipelines,
+  logFamilyUsage,
   logQuota,
   updatePipelineStep,
 } from "./lib/store.mjs";
 
 export const SERVER_INFO = {
   name: "google-ai-ultra-hub",
-  version: "0.2.4",
+  version: "0.2.5",
 };
 
 export const PROTOCOL_VERSION = "2024-11-05";
@@ -210,7 +217,7 @@ export const TOOLS = [
           description:
             "Observed remaining balance. Omit to query current ledger summary without writing.",
         },
-        total: {
+      total: {
           type: "number",
           description: "Optional monthly quota cap (e.g., 2000 for Colab CCUs).",
         },
@@ -223,6 +230,165 @@ export const TOOLS = [
           description: "Observation source (e.g., 'flow.google', 'one.google.com', 'colab').",
         },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "ultra_family_usage_log",
+    description:
+      "Record a Google One / Google AI Ultra family group per-member usage snapshot (AI Credits and cloud storage GB) and return a ranked leaderboard with share % and deltas, or query the latest recorded summary when members is omitted.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        members: {
+          type: "array",
+          description:
+            "Per-member usage list observed from Google One. Omit to read the latest recorded family leaderboard without writing.",
+          items: {
+            type: "object",
+            properties: {
+              name: {
+                type: "string",
+                description: "Family member display name.",
+              },
+              email: {
+                type: "string",
+                description: "Optional family member email address.",
+              },
+              role: {
+                type: "string",
+                description: "Optional role (e.g., 'Family manager', 'Member').",
+              },
+              aiCreditsUsed: {
+                type: "number",
+                description: "Observed AI Credits used by this member.",
+              },
+              storageUsedGb: {
+                type: "number",
+                description: "Observed Google One cloud storage used by this member in GB.",
+              },
+            },
+            required: ["name"],
+            additionalProperties: false,
+          },
+        },
+        totalAiCreditsUsed: {
+          type: "number",
+          description: "Optional total family AI Credits used.",
+        },
+        totalAiCreditsLimit: {
+          type: "number",
+          description: "Optional total monthly family AI Credits limit.",
+        },
+        totalStorageUsedGb: {
+          type: "number",
+          description: "Optional total family storage used in GB.",
+        },
+        totalStorageLimitGb: {
+          type: "number",
+          description: "Optional total family storage limit in GB (e.g., 30720 for 30 TB).",
+        },
+        source: {
+          type: "string",
+          description: "Observation source (e.g., 'one.google.com/storage').",
+        },
+        note: {
+          type: "string",
+          description: "Optional context note.",
+        },
+        timestamp: {
+          type: "string",
+          description: "Optional ISO-8601 timestamp override for the snapshot.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "ultra_prompt_fill",
+    description:
+      "Recommend and auto-fill a curated Google Flow Video (Veo 3 / Omni) or Flow Image (Nano Banana 2.1) prompt template by category or natural-language query, returning the ready-to-paste prompt and recommended UI settings.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mode: {
+          type: "string",
+          enum: ["video", "image"],
+          description: "Optional filter for Google Flow Video (Veo) or Image (Nano Banana).",
+        },
+        category: {
+          type: "string",
+          description:
+            "Category ID or keyword (e.g., 'travel_vlog', 'portrait_frames', 'scenic_broll', 'portrait_editorial', 'identity_swap_scene', 'product_hero', 'travel_poster', 'social_cover', or Chinese keywords like '旅游', '人像', '空镜', '生图', '换背景', '海报').",
+        },
+        query: {
+          type: "string",
+          description: "Natural-language description or tags to match the best template.",
+        },
+        slots: {
+          type: "object",
+          description:
+            "Optional key-value overrides for template placeholders (e.g., { subject, location, lighting, headlineText }). Unspecified slots auto-fill with curated defaults.",
+        },
+        aspectRatio: {
+          type: "string",
+          description: "Optional aspect ratio override (e.g., '16:9', '9:16', '3:4', '1:1').",
+        },
+        listOnly: {
+          type: "boolean",
+          description: "When true, return all available templates instead of filling one.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "ultra_prompt_save",
+    description:
+      "Save or update a custom Google Flow Video or Image prompt template in the persistent prompt library (prompts.json) so future category auto-fills include it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "Unique template identifier (e.g., 'video_autumn_vlog_custom').",
+        },
+        mode: {
+          type: "string",
+          enum: ["video", "image"],
+          description: "Target Flow mode ('video' for Veo, 'image' for Nano Banana).",
+        },
+        category: {
+          type: "string",
+          description: "Category identifier (e.g., 'travel_vlog', 'portrait_editorial').",
+        },
+        title: {
+          type: "string",
+          description: "Short template title.",
+        },
+        titleZh: {
+          type: "string",
+          description: "Optional Chinese display title.",
+        },
+        tags: {
+          type: "array",
+          items: { type: "string" },
+          description: "Search keywords/aliases for auto-matching.",
+        },
+        recommendedSettings: {
+          type: "object",
+          description: "Recommended Flow UI settings (flowMode, submode, aspectRatio, etc.).",
+        },
+        defaultSlots: {
+          type: "object",
+          description: "Default values for {{placeholder}} variables in the template.",
+        },
+        template: {
+          type: "string",
+          description: "Prompt template string with optional {{placeholder}} slots.",
+        },
+      },
+      required: ["id", "mode", "category", "template"],
       additionalProperties: false,
     },
   },
@@ -356,6 +522,73 @@ export function createServer(serverOptions = {}) {
           logged: false,
           summary,
         };
+      }
+      case "ultra_family_usage_log": {
+        if (safeArgs.members !== undefined && safeArgs.members !== null) {
+          const summary = await logFamilyUsage(
+            {
+              members: safeArgs.members,
+              totalAiCreditsUsed: safeArgs.totalAiCreditsUsed,
+              totalAiCreditsLimit: safeArgs.totalAiCreditsLimit,
+              totalStorageUsedGb: safeArgs.totalStorageUsedGb,
+              totalStorageLimitGb: safeArgs.totalStorageLimitGb,
+              source: safeArgs.source,
+              note: safeArgs.note,
+              timestamp: safeArgs.timestamp,
+            },
+            storeOpts
+          );
+          return {
+            logged: true,
+            summary,
+          };
+        }
+        const summary = await getFamilyUsageSummary(storeOpts);
+        return {
+          logged: false,
+          summary,
+        };
+      }
+      case "ultra_prompt_fill": {
+        if (safeArgs.listOnly) {
+          const prompts = await listPrompts(
+            {
+              mode: safeArgs.mode,
+              category: safeArgs.category,
+            },
+            storeOpts
+          );
+          return {
+            count: prompts.length,
+            prompts,
+          };
+        }
+        return recommendAndFillPrompt(
+          {
+            mode: safeArgs.mode,
+            category: safeArgs.category,
+            query: safeArgs.query,
+            slots: safeArgs.slots,
+            aspectRatio: safeArgs.aspectRatio,
+          },
+          storeOpts
+        );
+      }
+      case "ultra_prompt_save": {
+        return saveCustomPrompt(
+          {
+            id: safeArgs.id,
+            mode: safeArgs.mode,
+            category: safeArgs.category,
+            title: safeArgs.title,
+            titleZh: safeArgs.titleZh,
+            tags: safeArgs.tags,
+            recommendedSettings: safeArgs.recommendedSettings,
+            defaultSlots: safeArgs.defaultSlots,
+            template: safeArgs.template,
+          },
+          storeOpts
+        );
       }
       default: {
         const err = new Error(`Unknown tool: ${name}`);

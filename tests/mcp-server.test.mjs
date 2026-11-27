@@ -610,7 +610,7 @@ describe("index.mjs - MCP JSON-RPC 2.0 dispatch & dual stdio framing", () => {
     });
     assert.equal(initRes.id, 1);
     assert.equal(initRes.result.serverInfo.name, "google-ai-ultra-hub");
-    assert.equal(initRes.result.serverInfo.version, "0.2.4");
+    assert.equal(initRes.result.serverInfo.version, "0.2.5");
 
     const notifRes = await server.handleRpcMessage({
       jsonrpc: "2.0",
@@ -638,6 +638,9 @@ describe("index.mjs - MCP JSON-RPC 2.0 dispatch & dual stdio framing", () => {
       "ultra_pipeline_update",
       "ultra_pipeline_status",
       "ultra_quota_log",
+      "ultra_family_usage_log",
+      "ultra_prompt_fill",
+      "ultra_prompt_save",
     ]);
 
     // 1. ultra_check_drivers
@@ -772,5 +775,95 @@ describe("index.mjs - MCP JSON-RPC 2.0 dispatch & dual stdio framing", () => {
 
     assert.match(combined, /Content-Length:\s*\d+\r\n\r\n\{"jsonrpc":"2\.0","id":"cl-1","result":\{\}\}/);
     assert.match(combined, /\{"jsonrpc":"2\.0","id":"jl-2","result":\{"tools":\[/);
+  });
+});
+
+describe("prompts.mjs - Flow video & image prompt library", () => {
+  it("auto-fills video and image prompt categories via ultra_prompt_fill and persists custom templates via ultra_prompt_save", async () => {
+    const tempRoot = await makeTempDir("ultra-hub-prompts-");
+    const dataDir = path.join(tempRoot, "data");
+    const stagingDir = path.join(tempRoot, "staging");
+    const server = createServer({ dataDir, stagingDir });
+
+    // 1. Auto-fill video travel vlog prompt by Chinese category keyword + slot override
+    const videoRes = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 101,
+      method: "tools/call",
+      params: {
+        name: "ultra_prompt_fill",
+        arguments: {
+          mode: "video",
+          category: "旅游",
+          slots: {
+            location: "a sunlit metasequoia lakeside boardwalk",
+          },
+        },
+      },
+    });
+    const videoPayload = JSON.parse(videoRes.result.content[0].text);
+    assert.equal(videoPayload.matched.category, "travel_vlog");
+    assert.equal(videoPayload.recommendedSettings.flowMode, "Video");
+    assert.match(videoPayload.filledPrompt, /sunlit metasequoia lakeside boardwalk/);
+    assert.doesNotMatch(videoPayload.filledPrompt, /\{\{/);
+
+    // 2. Auto-fill Nano Banana image prompt by category
+    const imageRes = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 102,
+      method: "tools/call",
+      params: {
+        name: "ultra_prompt_fill",
+        arguments: {
+          mode: "image",
+          category: "换背景",
+          aspectRatio: "9:16",
+          slots: {
+            newScene: "Kyoto autumn temple garden at sunset",
+          },
+        },
+      },
+    });
+    const imagePayload = JSON.parse(imageRes.result.content[0].text);
+    assert.equal(imagePayload.matched.category, "identity_swap_scene");
+    assert.equal(imagePayload.recommendedSettings.flowMode, "Image");
+    assert.equal(imagePayload.recommendedSettings.aspectRatio, "9:16");
+    assert.match(imagePayload.filledPrompt, /Kyoto autumn temple garden at sunset/);
+
+    // 3. Save a custom template and verify a fresh server instance reads it
+    const saveRes = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 103,
+      method: "tools/call",
+      params: {
+        name: "ultra_prompt_save",
+        arguments: {
+          id: "image_custom_autumn_film",
+          mode: "image",
+          category: "custom_film",
+          title: "Custom Autumn Film Portrait",
+          tags: ["autumn_film", "胶片定制"],
+          defaultSlots: { subject: "a smiling traveler" },
+          template: "35mm Kodak Portra film portrait of {{subject}} in warm autumn light.",
+        },
+      },
+    });
+    const savePayload = JSON.parse(saveRes.result.content[0].text);
+    assert.equal(savePayload.saved, true);
+
+    const server2 = createServer({ dataDir, stagingDir });
+    const reloadedRes = await server2.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 104,
+      method: "tools/call",
+      params: {
+        name: "ultra_prompt_fill",
+        arguments: { mode: "image", category: "custom_film" },
+      },
+    });
+    const reloadedPayload = JSON.parse(reloadedRes.result.content[0].text);
+    assert.equal(reloadedPayload.matched.id, "image_custom_autumn_film");
+    assert.equal(reloadedPayload.matched.source, "custom");
+    assert.match(reloadedPayload.filledPrompt, /a smiling traveler/);
   });
 });

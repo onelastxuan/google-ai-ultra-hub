@@ -21,6 +21,7 @@ Operate Google AI Ultra's exclusive web suite from Antigravity without manually 
 | PDF/URL/YouTube research, grounded Q&A, Audio Overview | **NotebookLM** | `https://notebooklm.google.com` | `google-notebooklm` |
 | GPU/TPU notebook execution, Ultra 2,000 monthly CCU | **Google Colab** | `https://colab.research.google.com` | `google-colab` |
 | AI Ultra tier or AI Credits balance (read-only) | **Google One / Flow** | `https://one.google.com` or Flow header badge | Handle directly below |
+| Family group per-member AI Credits & storage usage (read-only) | **Google One Family** | `https://one.google.com/storage` / `https://one.google.com/ai-credits` / `https://one.google.com/settings` | `google-family-usage` |
 | Multi-platform launch copy, demo scripts & Release notes | **Launch Copy Pipeline** | Local repo / Whisk & Flow outputs | `ultra-launch-copy` |
 
 > **Rule:** For single-tool tasks, immediately read and follow that tool's dedicated `SKILL.md`. Use this hub skill for initial driver diagnostics, asset staging, AI Credits / CCU ledger logging, or persisted cross-tool pipelines.
@@ -37,6 +38,7 @@ Use the built-in local MCP server (`google-ai-ultra-hub_mcp`) to make multi-step
 | `ultra_pipeline_update` | Updates a step (`pending \| running \| completed \| failed`), attaches artifact paths, records errors, and tracks retries (`failed -> running`) | After each milestone, failure, or retry |
 | `ultra_pipeline_status` | Reads a specific pipeline run by `pipelineId` or lists recent runs | Resuming interrupted workflows or reporting progress |
 | `ultra_quota_log` | Logs `flow_credits` or `colab_ccu` snapshots (calculating delta & burn rate/hr) or reads current summary when `remaining` is omitted | After reading Flow AI Credits / Colab CCUs, or when asked for quota history |
+| `ultra_family_usage_log` | Logs Google One / AI Ultra family group per-member AI Credits & storage snapshots (calculating share % and deltas) or reads the latest ranked leaderboard when `members` is omitted | After inspecting Google One family usage, or when asked who used how much |
 
 ## 3. Driver Strategy (Zero-Friction Default + Fallback)
 
