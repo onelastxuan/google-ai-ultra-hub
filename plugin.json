@@ -1,0 +1,14 @@
+{
+  "name": "google-ai-ultra-hub",
+  "displayName": "Google AI Ultra Hub",
+  "version": "0.1.0",
+  "description": "Operate Google AI Ultra exclusive web tools (Flow, Whisk, NotebookLM, Colab) directly from Antigravity via silent background browser tabs — no tab juggling required.",
+  "logo": "assets/logo.svg",
+  "author": "Google AI Ultra Hub Contributors",
+  "repository": "https://github.com/your-username/google-ai-ultra-hub",
+  "suggestedPrompts": [
+    "用 Google Flow 根据我的分镜生成一段电影感视频，并查看剩余 AI Credits",
+    "把我的本地资料同步到 NotebookLM，总结核心观点并生成 Audio Overview",
+    "用 Google Whisk 融合我指定的主体、场景和风格参考图并下载成品"
+  ]
+}

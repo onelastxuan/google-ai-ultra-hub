@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="ultra-ring" x1="18" y1="18" x2="110" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4" />
+      <stop offset="50%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#8B5CF6" />
+    </linearGradient>
+    <linearGradient id="prism-top-left" x1="30" y1="30" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="100%" stop-color="#2563EB" />
+    </linearGradient>
+    <linearGradient id="prism-top-right" x1="98" y1="30" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA" />
+      <stop offset="100%" stop-color="#7C3AED" />
+    </linearGradient>
+    <linearGradient id="prism-bottom-left" x1="30" y1="98" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0EA5E9" />
+      <stop offset="100%" stop-color="#1D4ED8" />
+    </linearGradient>
+    <linearGradient id="prism-bottom-right" x1="98" y1="98" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A78BFA" />
+      <stop offset="100%" stop-color="#5B21B6" />
+    </linearGradient>
+  </defs>
+
+  <!-- Outer orbital prism ring (~10% padding: bounds 14..114) -->
+  <circle cx="64" cy="64" r="46" stroke="url(#ultra-ring)" stroke-width="4" stroke-dasharray="62 14 26 14" stroke-linecap="round" />
+
+  <!-- Four corner orbital nodes representing Flow, Whisk, NotebookLM, Colab -->
+  <circle cx="64" cy="18" r="4.5" fill="#22D3EE" />
+  <circle cx="110" cy="64" r="4.5" fill="#8B5CF6" />
+  <circle cx="64" cy="110" r="4.5" fill="#3B82F6" />
+  <circle cx="18" cy="64" r="4.5" fill="#06B6D4" />
+
+  <!-- Faceted geometric 4-point prism spark -->
+  <path d="M64 26 L75 53 L64 64 Z" fill="url(#prism-top-right)" />
+  <path d="M64 26 L53 53 L64 64 Z" fill="url(#prism-top-left)" />
+  <path d="M102 64 L75 75 L64 64 Z" fill="url(#prism-bottom-right)" />
+  <path d="M102 64 L75 53 L64 64 Z" fill="url(#prism-top-right)" opacity="0.88" />
+  <path d="M64 102 L53 75 L64 64 Z" fill="url(#prism-bottom-left)" />
+  <path d="M64 102 L75 75 L64 64 Z" fill="url(#prism-bottom-right)" opacity="0.88" />
+  <path d="M26 64 L53 53 L64 64 Z" fill="url(#prism-top-left)" opacity="0.88" />
+  <path d="M26 64 L53 75 L64 64 Z" fill="url(#prism-bottom-left)" opacity="0.95" />
+
+  <!-- Crisp center diamond highlight -->
+  <path d="M64 54 L74 64 L64 74 L54 64 Z" fill="#E0F2FE" stroke="#1E40AF" stroke-width="1.5" stroke-linejoin="round" />
+</svg>
