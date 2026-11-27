@@ -352,6 +352,78 @@ describe("store.mjs - quota ledger", () => {
     assert.equal(allSummary.colab_ccu.count, 0);
     assert.equal(allSummary.colab_ccu.latestRemaining, null);
   });
+
+  it("serializes 10 concurrent createPipeline + logQuota calls without losing updates", async () => {
+    const dataDir = await makeTempDir("ultra-hub-concurrent-");
+
+    const pipelinePromises = Array.from({ length: 10 }, (_, idx) =>
+      createPipeline(
+        {
+          id: `pl_concurrent_${idx}`,
+          workflow: "flow_batch",
+          title: `Batch ${idx}`,
+        },
+        { dataDir }
+      )
+    );
+    const quotaPromises = Array.from({ length: 10 }, (_, idx) =>
+      logQuota(
+        {
+          kind: "flow_credits",
+          remaining: 1000 - idx * 10,
+          total: 1000,
+          note: `entry-${idx}`,
+        },
+        { dataDir }
+      )
+    );
+
+    await Promise.all([...pipelinePromises, ...quotaPromises]);
+
+    const pipelines = await listPipelines({ limit: 50 }, { dataDir });
+    assert.equal(pipelines.length, 10);
+    for (let i = 0; i < 10; i += 1) {
+      const found = await getPipeline(`pl_concurrent_${i}`, { dataDir });
+      assert.ok(found, `Missing pipeline pl_concurrent_${i}`);
+    }
+
+    const summary = await getQuotaSummary({ kind: "flow_credits" }, { dataDir });
+    assert.equal(summary.flow_credits.count, 10);
+
+    // Lockfile must be cleaned up after completion
+    await assert.rejects(
+      () => fs.stat(path.join(dataDir, "state.json.lock")),
+      /ENOENT/
+    );
+  });
+
+  it("recovers automatically when a stale state.json.lock file is present", async () => {
+    const dataDir = await makeTempDir("ultra-hub-stale-lock-");
+    const lockPath = path.join(dataDir, "state.json.lock");
+    await fs.writeFile(
+      lockPath,
+      JSON.stringify({
+        pid: 999999,
+        createdAt: new Date(Date.now() - 60_000).toISOString(),
+      }),
+      "utf8"
+    );
+
+    const created = await createPipeline(
+      {
+        id: "pl_after_stale_lock",
+        workflow: "whisk_to_flow",
+      },
+      { dataDir, staleLockMs: 15_000, lockTimeoutMs: 2_000 }
+    );
+    assert.equal(created.id, "pl_after_stale_lock");
+
+    const reloaded = await getPipeline("pl_after_stale_lock", { dataDir });
+    assert.ok(reloaded);
+    assert.equal(reloaded.workflow, "whisk_to_flow");
+
+    await assert.rejects(() => fs.stat(lockPath), /ENOENT/);
+  });
 });
 
 describe("drivers.mjs - checkDrivers", () => {
@@ -399,6 +471,119 @@ describe("drivers.mjs - checkDrivers", () => {
     assert.equal(unreachable.chromeLiveReachable, false);
     assert.equal(unreachable.fallbackAvailable, true);
   });
+
+  it("signs /api/health requests with valid HMAC-SHA256 headers and bypasses proxy env vars", async () => {
+    const tempDir = await makeTempDir("ultra-hub-hmac-");
+    const tokenPath = path.join(tempDir, "auth.token");
+    const secretToken = "test-chrome-live-secret-token-0123456789abcdef";
+    await fs.writeFile(tokenPath, `${secretToken}\n`, "utf8");
+
+    const emptySha256 = crypto
+      .createHash("sha256")
+      .update(Buffer.alloc(0))
+      .digest("hex");
+
+    let verifiedHeaders = false;
+    const server = http.createServer((req, res) => {
+      if (req.url === "/api/health") {
+        const ts = req.headers["x-chrome-live-ts"];
+        const nonce = req.headers["x-chrome-live-nonce"];
+        const hdrSig = req.headers["x-chrome-live-hdr-sig"];
+        const reqSig = req.headers["x-chrome-live-sig"];
+
+        if (
+          typeof ts !== "string" ||
+          typeof nonce !== "string" ||
+          typeof hdrSig !== "string" ||
+          typeof reqSig !== "string"
+        ) {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "missing auth headers" }));
+          return;
+        }
+
+        const expectedHdrCanonical = JSON.stringify([
+          "chrome-live:http-hdr:v2",
+          "GET",
+          "/api/health",
+          ts,
+          nonce,
+          0,
+        ]);
+        const expectedReqCanonical = JSON.stringify([
+          "chrome-live:http-req:v2",
+          "GET",
+          "/api/health",
+          ts,
+          nonce,
+          emptySha256,
+        ]);
+
+        const expectedHdrSig = crypto
+          .createHmac("sha256", secretToken)
+          .update(expectedHdrCanonical, "utf8")
+          .digest("hex");
+        const expectedReqSig = crypto
+          .createHmac("sha256", secretToken)
+          .update(expectedReqCanonical, "utf8")
+          .digest("hex");
+
+        if (hdrSig !== expectedHdrSig || reqSig !== expectedReqSig) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "invalid signature" }));
+          return;
+        }
+
+        verifiedHeaders = true;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            extensionConnected: true,
+            daemonPid: 4242,
+          })
+        );
+        return;
+      }
+
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    const apiHealthUrl = `http://127.0.0.1:${address.port}/api/health`;
+
+    const prevHttpProxy = process.env.HTTP_PROXY;
+    const prevHttpsProxy = process.env.HTTPS_PROXY;
+    process.env.HTTP_PROXY = "http://127.0.0.1:9";
+    process.env.HTTPS_PROXY = "http://127.0.0.1:9";
+
+    try {
+      const result = await checkDrivers({
+        chromeLiveUrl: apiHealthUrl,
+        authTokenPath: tokenPath,
+        timeoutMs: 1000,
+      });
+      assert.equal(verifiedHeaders, true);
+      assert.equal(result.status, "chrome-live-ready");
+      assert.equal(result.chromeLiveReachable, true);
+      assert.equal(result.extensionConnected, true);
+      assert.equal(result.details.daemonPid, 4242);
+    } finally {
+      if (prevHttpProxy === undefined) {
+        delete process.env.HTTP_PROXY;
+      } else {
+        process.env.HTTP_PROXY = prevHttpProxy;
+      }
+      if (prevHttpsProxy === undefined) {
+        delete process.env.HTTPS_PROXY;
+      } else {
+        process.env.HTTPS_PROXY = prevHttpsProxy;
+      }
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 });
 
 describe("index.mjs - MCP JSON-RPC 2.0 dispatch & dual stdio framing", () => {
@@ -425,7 +610,7 @@ describe("index.mjs - MCP JSON-RPC 2.0 dispatch & dual stdio framing", () => {
     });
     assert.equal(initRes.id, 1);
     assert.equal(initRes.result.serverInfo.name, "google-ai-ultra-hub");
-    assert.equal(initRes.result.serverInfo.version, "0.2.2");
+    assert.equal(initRes.result.serverInfo.version, "0.2.4");
 
     const notifRes = await server.handleRpcMessage({
       jsonrpc: "2.0",

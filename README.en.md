@@ -1,13 +1,13 @@
 # Google AI Ultra Hub
 
-[![CI](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-v0.2.3-blue.svg)
+![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)
+![Version](https://img.shields.io/badge/version-v0.2.4-blue.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 ![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933.svg)
 
 [简体中文文档](./README.md)
 
-**Google AI Ultra Hub** (**v0.2.2**) is an Antigravity plugin that unifies Google AI Ultra's exclusive web tools — **Google Flow**, **Google Whisk**, **NotebookLM**, **Google Colab (GPU/TPU CCUs)**, and a **structured, anti-AI-slop multi-platform launch copy workflow** — inside a single conversational workflow, backed by a zero-dependency local **Node.js MCP Server** for driver diagnostics, asset staging, persisted pipeline state machines, and quota ledger tracking.
+**Google AI Ultra Hub** (**v0.2.4**) is an Antigravity plugin that unifies Google AI Ultra's exclusive web tools — **Google Flow**, **Google Whisk**, **NotebookLM**, **Google Colab (GPU/TPU CCUs)**, and a **structured, anti-AI-slop multi-platform launch copy workflow** — inside a single conversational workflow, backed by a zero-dependency local **Node.js MCP Server** for driver diagnostics, asset staging, persisted pipeline state machines, and quota ledger tracking.
 
 Stop juggling browser tabs, losing window focus, or repeating manual UI steps. Run video generation, multi-image remixing, grounded research, and GPU notebook execution quietly from Antigravity.
 
@@ -19,7 +19,7 @@ Stop juggling browser tabs, losing window focus, or repeating manual UI steps. R
 flowchart LR
   AG["Antigravity Agent"] --> HUB["google-ai-ultra-hub"]
 
-  subgraph HUB["google-ai-ultra-hub (v0.2.2)"]
+  subgraph HUB["google-ai-ultra-hub (v0.2.4)"]
     SK["6 Tool Skills (Router, Playbooks & Launch Copy)"]
     MCP["Local MCP Server (Node.js stdio)"]
     STORE["State & Quota Store (~/.google-ai-ultra-hub/state.json)"]
@@ -69,12 +69,14 @@ flowchart LR
 
 | Tool | Purpose | Key Parameters |
 |---|---|---|
-| `ultra_check_drivers` | Probes Chrome Live (`127.0.0.1:28196/health`) and returns `chrome-live-ready`, `chrome-live-extension-disconnected`, or `fallback-builtin-browser` diagnostics | `chromeLiveUrl?`, `timeoutMs?` |
-| `ultra_stage_asset` | Enforces a source directory allowlist (defaults to `process.cwd()`, `Desktop`/`Downloads`/`Pictures`/`Documents`, `~/.chrome-live-antigravity/uploads`, and `~/.google-ai-ultra-hub`; configurable via `ULTRA_HUB_ALLOWED_DIRS`), validates file existence, size cap (default 50MB), and allowed extensions (`image` / `document` / `any`), hashes with SHA-256, and stages to `~/.chrome-live-antigravity/uploads/<name>-<hash8><ext>` | `sourcePath`, `target?`, `allowedKind?`, `maxBytes?` |
+| `ultra_check_drivers` | Probes Chrome Live directly over loopback (`127.0.0.1:28196/api/health`, bypassing system proxies, attaching HMAC-SHA256 headers, and falling back to `/health` on 404) and returns `chrome-live-ready`, `chrome-live-extension-disconnected`, or `fallback-builtin-browser` diagnostics | `chromeLiveUrl?`, `timeoutMs?` |
+| `ultra_stage_asset` | Enforces a source directory allowlist (defaults to `process.cwd()`, `Desktop`/`Downloads`/`Pictures`/`Documents`, `~/.chrome-live-antigravity/uploads`, and `~/.google-ai-ultra-hub`; tighten or override via `ULTRA_HUB_ALLOWED_DIRS`), validates file existence, size cap (default 50MB), and allowed extensions (`image` / `document` / `any`), hashes with SHA-256, and stages to `~/.chrome-live-antigravity/uploads/<name>-<hash8><ext>` | `sourcePath`, `target?`, `allowedKind?`, `maxBytes?` |
 | `ultra_pipeline_create` | Creates a persisted multi-step workflow run (`whisk_to_flow`, `notebooklm_to_colab`, `flow_batch`, or custom) | `workflow`, `title?`, `steps?`, `id?`, `metadata?` |
 | `ultra_pipeline_update` | Updates a step (`pending \| running \| completed \| failed`), attaches artifact paths, records errors, and tracks retries | `pipelineId`, `status`, `stepName?`, `stepIndex?`, `artifact?`, `error?`, `incrementRetry?` |
 | `ultra_pipeline_status` | Queries a specific `pipelineId` or lists recent persisted pipeline runs | `pipelineId?`, `status?`, `workflow?`, `limit?` |
 | `ultra_quota_log` | Logs a `flow_credits` or `colab_ccu` snapshot and computes delta & hourly burn rate, or reads the current ledger summary when `remaining` is omitted | `kind?`, `remaining?`, `total?`, `note?`, `source?` |
+
+> **Security Hardening Tip (`ULTRA_HUB_ALLOWED_DIRS` Strict Allowlist):** In production or shared environments, set `ULTRA_HUB_ALLOWED_DIRS` (in `mcp_config.json` `env` or your runtime environment, using `:` / `;` path delimiters) to **tighten** `ultra_stage_asset` strictly to your dedicated project asset folder(s). When set, it replaces the broader default `Desktop` / `Downloads` / `Documents` directories under least privilege.
 
 ---
 
@@ -92,9 +94,9 @@ google-ai-ultra-hub/
 ├── mcp-server/
 │   ├── index.mjs                    # Zero-dependency Node.js (>=20) MCP stdio server
 │   └── lib/
-│       ├── assets.mjs               # Extension whitelist, SHA-256 hashing & safe staging
-│       ├── drivers.mjs              # Chrome Live health probe & fallback diagnostics
-│       └── store.mjs                # Atomic state.json persistence (pipelines & quota ledger)
+│       ├── assets.mjs               # Extension whitelist, allowlist, SHA-256 & safe staging
+│       ├── drivers.mjs              # Direct loopback HMAC-SHA256 /api/health probe & fallback
+│       └── store.mjs                # Multi-process state.json.lock & atomic JSON persistence
 ├── rules/
 │   └── AGENTS.md                    # Always-on routing & safety guardrails
 ├── skills/
@@ -107,8 +109,10 @@ google-ai-ultra-hub/
 ├── tools/
 │   └── chrome-live-setup/
 │       ├── ChromeLiveAutoSetup.cs   # Zero-dependency Windows WinForms setup wizard source
-│       ├── build.ps1                # Compiles ChromeLiveAutoSetup.exe via built-in csc.exe
-│       └── README.md                # Wizard usage & build instructions
+│       ├── build.ps1                # Compiles .exe + generates .exe.sha256 manifest
+│       ├── setup-chrome-live.sh     # macOS / Linux setup wizard & --check diagnostic script
+│       ├── Setup-ChromeLive.command # macOS Finder double-clickable wrapper
+│       └── README.md                # Cross-platform wizard usage, SHA-256 & build docs
 ├── scripts/
 │   ├── install.ps1                  # Windows PowerShell installer
 │   └── install.sh                   # macOS / Linux Bash installer
@@ -122,19 +126,31 @@ google-ai-ultra-hub/
 
 ---
 
-## Windows Chrome Live Setup Wizard (`ChromeLiveAutoSetup.exe`)
+## Cross-Platform Chrome Live Setup Wizards (Windows / macOS / Linux)
 
-Many Windows users get stuck setting up `chrome-live-for-antigravity` because of Node/Git prerequisites or locating the hidden `.gemini/.../extension` folder. This repo includes a zero-dependency native Windows GUI wizard ([tools/chrome-live-setup](./tools/chrome-live-setup/README.md)):
+Many users get stuck setting up `chrome-live-for-antigravity` because of Node/Git prerequisites or locating the hidden `.gemini/.../extension` folder. This repo includes zero-dependency setup wizards ([tools/chrome-live-setup](./tools/chrome-live-setup/README.md)):
 
-* **Download**: Grab `ChromeLiveAutoSetup.exe` (~35 KB, no extra runtime needed on Windows 10/11) from the latest [GitHub Release](https://github.com/onelastxuan/google-ai-ultra-hub/releases/latest).
-* **Build from source**:
+### Windows (`ChromeLiveAutoSetup.exe`)
+
+* **Download & SHA-256 Verification**: Grab `ChromeLiveAutoSetup.exe` (~36 KB, no extra runtime needed on Windows 10/11) and `ChromeLiveAutoSetup.exe.sha256` from the latest [GitHub Release](https://github.com/onelastxuan/google-ai-ultra-hub/releases/latest).
+  > **SmartScreen Notice:** As an unsigned personal open-source executable (without a commercial Authenticode certificate), Windows Defender SmartScreen may display an unrecognized-app prompt on first run. Verify the binary against `ChromeLiveAutoSetup.exe.sha256` with `Get-FileHash .\ChromeLiveAutoSetup.exe -Algorithm SHA256`, or build directly from source below.
+* **Build from source** (generates both `.exe` and `.exe.sha256`):
   ```powershell
   powershell -ExecutionPolicy Bypass -File .\tools\chrome-live-setup\build.ps1
   ```
 * **Automates what's safe, hands off cleanly for Chrome's security gate**:
   1. Auto-checks `Node.js >= 20` & `Git` (with optional `winget` install), clones `chrome-live-for-antigravity`, runs `setup` / `install --with-plugin`, and starts the local daemon.
-  2. **Never tampers with Chrome security settings**: copies the hidden `extension` directory path to the clipboard, offers one-click buttons to open `chrome://extensions` (or `edge://extensions`) and the `extension` folder (drag-and-drop ready), and polls `/api/health` (HMAC-SHA256 signed) every 1.5s until the status banner turns green.
+  2. **Never tampers with Chrome security settings**: copies the hidden `extension` directory path to the clipboard, offers one-click buttons to open `chrome://extensions` (or `edge://extensions`) and the `extension` folder (drag-and-drop ready), and polls `/api/health` (HMAC-SHA256 signed) until the status banner turns green.
   3. Supports non-interactive diagnostics via `ChromeLiveAutoSetup.exe --check status.json` (exit `0` = connected, `2` = daemon up / extension disconnected, `3` = daemon unreachable).
+
+### macOS / Linux (`setup-chrome-live.sh` & `Setup-ChromeLive.command`)
+
+* **Interactive Setup**:
+  ```bash
+  bash ./tools/chrome-live-setup/setup-chrome-live.sh
+  ```
+  On macOS, you can also double-click `tools/chrome-live-setup/Setup-ChromeLive.command` in Finder. It verifies `Node.js >= 20` & `git`, clones `chrome-live-for-antigravity` if missing, runs `setup`, `install --with-plugin`, and `start`, copies the `extension/` path via `pbcopy` / `wl-copy` / `xclip` / `xsel`, opens `chrome://extensions` and `extension/` (without ever modifying Chrome config/Preferences), and polls `http://127.0.0.1:28196/api/health` with HMAC-SHA256 auth until connected.
+* **Diagnostic Mode**: `bash ./tools/chrome-live-setup/setup-chrome-live.sh --check` prints JSON diagnostics with exit codes `0` (connected), `2` (daemon up, extension disconnected), or `3` (daemon unreachable).
 
 ---
 
@@ -182,17 +198,17 @@ node --test tests/mcp-server.test.mjs
 ```
 
 The test suite verifies:
-- `stageAsset` validation, SHA-256 hashing, and rejection of missing/disallowed/oversized files
-- Pipeline state machine lifecycle (`pending -> running -> failed -> retry -> completed`) with disk reload persistence
+- `stageAsset` validation, allowlist enforcement (`ULTRA_HUB_ALLOWED_DIRS`, path traversal & symlink blocking), SHA-256 hashing, and rejection of missing/disallowed/oversized files
+- Pipeline state machine lifecycle (`pending -> running -> failed -> retry -> completed`), multi-process `state.json.lock` serialization across concurrent writes, and automatic stale lock recovery
 - Quota ledger snapshots, delta calculation, and hourly burn-rate metrics
-- `checkDrivers` against a local mock HTTP server (`connected`, `disconnected`, and `unreachable`)
+- `checkDrivers` against local mock HTTP servers (`connected`, `disconnected`, `unreachable`), HMAC-SHA256 `/api/health` signature headers, and proxy bypass behavior
 - End-to-end MCP JSON-RPC 2.0 dispatch (`initialize`, `ping`, `tools/list`, `tools/call`) and dual stdio framing (`Content-Length` & newline-delimited JSON-RPC)
 
 ---
 
 ## Publishing to GitHub
 
-1. Update `"repository"` in `plugin.json` and the clone URLs / CI badge in `README.md` and `README.en.md` to match your GitHub username.
+1. Update `"repository"` in `plugin.json` and the clone/release URLs in `README.md` and `README.en.md` to match your GitHub username.
 2. Create an empty repository named `google-ai-ultra-hub` on GitHub.
 3. Push the local `main` branch:
 

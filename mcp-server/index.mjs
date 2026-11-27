@@ -16,7 +16,7 @@ import {
 
 export const SERVER_INFO = {
   name: "google-ai-ultra-hub",
-  version: "0.2.2",
+  version: "0.2.4",
 };
 
 export const PROTOCOL_VERSION = "2024-11-05";
@@ -32,7 +32,7 @@ export const TOOLS = [
         chromeLiveUrl: {
           type: "string",
           description:
-            "Optional Chrome Live health endpoint URL (defaults to http://127.0.0.1:28196/health).",
+            "Optional Chrome Live health endpoint URL (defaults to http://127.0.0.1:28196/api/health).",
         },
         timeoutMs: {
           type: "number",
@@ -270,6 +270,7 @@ export function createServer(serverOptions = {}) {
         return checkDrivers({
           chromeLiveUrl: safeArgs.chromeLiveUrl ?? serverOptions.chromeLiveUrl,
           timeoutMs: safeArgs.timeoutMs ?? serverOptions.timeoutMs,
+          authTokenPath: serverOptions.authTokenPath,
         });
       }
       case "ultra_stage_asset": {

@@ -1,13 +1,13 @@
 # Google AI Ultra Hub
 
-[![CI](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-v0.2.3-blue.svg)
+![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)
+![Version](https://img.shields.io/badge/version-v0.2.4-blue.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 ![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933.svg)
 
 [English Documentation](./README.en.md)
 
-**Google AI Ultra Hub** 是一个专为 Antigravity 打造的插件（**v0.2.2**），将 **Google AI Ultra** 会员专属的网页端权益工具——**Google Flow**、**Google Whisk**、**NotebookLM**、**Google Colab (GPU/TPU CCU)** 与 **结构化去 AI 味多平台宣发文案流水线**——统一整合到对话工作流中，并内置零依赖本地 **Node.js MCP Server** 提供驱动诊断、资产校验暂存、跨工具流水线状态机与额度账本能力。
+**Google AI Ultra Hub** 是一个专为 Antigravity 打造的插件（**v0.2.4**），将 **Google AI Ultra** 会员专属的网页端权益工具——**Google Flow**、**Google Whisk**、**NotebookLM**、**Google Colab (GPU/TPU CCU)** 与 **结构化去 AI 味多平台宣发文案流水线**——统一整合到对话工作流中，并内置零依赖本地 **Node.js MCP Server** 提供驱动诊断、资产校验暂存、跨工具流水线状态机与额度账本能力。
 
 无需在十几个浏览器标签页之间来回切换，也无需重复登录或中断当前窗口焦点，即可在后台静默完成视频生成、图像混搭、资料分析与 GPU 算力调度。
 
@@ -19,7 +19,7 @@
 flowchart LR
   AG["Antigravity Agent"] --> HUB["google-ai-ultra-hub"]
 
-  subgraph HUB["google-ai-ultra-hub (v0.2.2)"]
+  subgraph HUB["google-ai-ultra-hub (v0.2.4)"]
     SK["6 Tool Skills (Router, Playbooks & Launch Copy)"]
     MCP["Local MCP Server (Node.js stdio)"]
     STORE["State & Quota Store (~/.google-ai-ultra-hub/state.json)"]
@@ -69,12 +69,14 @@ flowchart LR
 
 | 工具名 | 功能说明 | 关键参数 |
 |---|---|---|
-| `ultra_check_drivers` | 探测 Chrome Live (`127.0.0.1:28196/health`) 并返回 `chrome-live-ready` / `chrome-live-extension-disconnected` / `fallback-builtin-browser` 诊断结果 | `chromeLiveUrl?`, `timeoutMs?` |
-| `ultra_stage_asset` | 校验源目录白名单（默认仅限当前工作目录、`Desktop`/`Downloads`/`Pictures`/`Documents`、`~/.chrome-live-antigravity/uploads` 与 `~/.google-ai-ultra-hub`，可通过 `ULTRA_HUB_ALLOWED_DIRS` 扩展）、文件存在性、大小上限（默认 50MB）与扩展名（`image` / `document` / `any`），计算 SHA-256 并复制到 `~/.chrome-live-antigravity/uploads/<name>-<hash8><ext>` | `sourcePath`, `target?`, `allowedKind?`, `maxBytes?` |
+| `ultra_check_drivers` | 绕过系统代理直连探测 Chrome Live（`127.0.0.1:28196/api/health`，自动附加 HMAC-SHA256 签名并向后兼容 `/health`）并返回 `chrome-live-ready` / `chrome-live-extension-disconnected` / `fallback-builtin-browser` 诊断结果 | `chromeLiveUrl?`, `timeoutMs?` |
+| `ultra_stage_asset` | 校验源目录白名单（默认仅限当前工作目录、`Desktop`/`Downloads`/`Pictures`/`Documents`、`~/.chrome-live-antigravity/uploads` 与 `~/.google-ai-ultra-hub`，可通过 `ULTRA_HUB_ALLOWED_DIRS` 收紧或扩展）、文件存在性、大小上限（默认 50MB）与扩展名（`image` / `document` / `any`），计算 SHA-256 并复制到 `~/.chrome-live-antigravity/uploads/<name>-<hash8><ext>` | `sourcePath`, `target?`, `allowedKind?`, `maxBytes?` |
 | `ultra_pipeline_create` | 创建持久化的多步骤工作流运行记录（如 `whisk_to_flow`、`notebooklm_to_colab`、`flow_batch`） | `workflow`, `title?`, `steps?`, `id?`, `metadata?` |
 | `ultra_pipeline_update` | 更新流水线步骤状态（`pending \| running \| completed \| failed`）、挂载产物路径、记录错误信息与重试计数 | `pipelineId`, `status`, `stepName?`, `stepIndex?`, `artifact?`, `error?`, `incrementRetry?` |
 | `ultra_pipeline_status` | 查询指定 `pipelineId` 详情或列出最近的工作流运行记录 | `pipelineId?`, `status?`, `workflow?`, `limit?` |
 | `ultra_quota_log` | 记录 `flow_credits` 或 `colab_ccu` 剩余快照并计算差值与小时消耗速率；省略 `remaining` 时仅返回汇总账本 | `kind?`, `remaining?`, `total?`, `note?`, `source?` |
+
+> **安全加固提示（`ULTRA_HUB_ALLOWED_DIRS` 严格白名单）**：在生产或共享环境中，建议在 `mcp_config.json` 的 `env` 字段或启动环境中显式设置 `ULTRA_HUB_ALLOWED_DIRS`（多个目录使用系统路径分隔符 `;` / `:` 分隔），将 `ultra_stage_asset` 的源目录白名单**严格收紧**为仅包含你的项目素材目录（设置后将覆盖默认的 `Desktop` / `Downloads` / `Documents` 等宽泛目录，进一步遵循最小权限原则）。
 
 ---
 
@@ -93,8 +95,8 @@ google-ai-ultra-hub/
 │   ├── index.mjs                    # 零依赖 Node.js (>=20) MCP stdio 服务端入口
 │   └── lib/
 │       ├── assets.mjs               # 安全扩展名校验、SHA-256 与暂存拷贝
-│       ├── drivers.mjs              # Chrome Live 探针与驱动回退诊断
-│       └── store.mjs                # 原子化 state.json 持久化（流水线状态机与额度账本）
+│       ├── drivers.mjs              # 直连探针（HMAC-SHA256 /api/health + 代理绕过 + 回退诊断）
+│       └── store.mjs                # 基于 state.json.lock 的多进程锁 + 原子化持久化
 ├── rules/
 │   └── AGENTS.md                    # 常驻路由与安全规则
 ├── skills/
@@ -107,8 +109,10 @@ google-ai-ultra-hub/
 ├── tools/
 │   └── chrome-live-setup/
 │       ├── ChromeLiveAutoSetup.cs   # Windows 原生 WinForms 图形装载向导源码（零依赖）
-│       ├── build.ps1                # 使用系统自带 csc.exe 一键编译 ChromeLiveAutoSetup.exe
-│       └── README.md                # 向导使用与编译说明
+│       ├── build.ps1                # 使用 csc.exe 编译 .exe 并生成 .exe.sha256 清单
+│       ├── setup-chrome-live.sh     # macOS / Linux 跨平台安装与 --check 诊断脚本
+│       ├── Setup-ChromeLive.command # macOS 访达双击启动封装脚本
+│       └── README.md                # 跨平台向导使用、校验与编译说明
 ├── scripts/
 │   ├── install.ps1                  # Windows 一键安装脚本
 │   └── install.sh                   # macOS / Linux 一键安装脚本
@@ -122,19 +126,31 @@ google-ai-ultra-hub/
 
 ---
 
-## Windows 一键装载 Chrome Live 向导（`ChromeLiveAutoSetup.exe`）
+## 跨平台一键装载 Chrome Live 向导（Windows / macOS / Linux）
 
-很多 Windows 用户在接入 `chrome-live-for-antigravity` 时容易卡在 **Node/Git 环境准备** 或 **找不到 `.gemini` 隐藏目录下的 `extension/` 文件夹**。本仓库自带零外部依赖的原生 WinForms 图形向导 [tools/chrome-live-setup](./tools/chrome-live-setup/README.md)：
+很多用户在接入 `chrome-live-for-antigravity` 时容易卡在 **Node/Git 环境准备** 或 **找不到 `.gemini` 隐藏目录下的 `extension/` 文件夹**。本仓库自带零外部依赖的跨平台引导工具 [tools/chrome-live-setup](./tools/chrome-live-setup/README.md)：
 
-* **直接下载**：前往 [Releases](https://github.com/onelastxuan/google-ai-ultra-hub/releases/latest) 下载 `ChromeLiveAutoSetup.exe`（约 35 KB，Win10/11 双击即用）。
-* **自行编译**：
+### Windows (`ChromeLiveAutoSetup.exe`)
+
+* **直接下载与 SHA-256 校验**：前往 [Releases](https://github.com/onelastxuan/google-ai-ultra-hub/releases/latest) 下载 `ChromeLiveAutoSetup.exe` 与 `ChromeLiveAutoSetup.exe.sha256`（约 36 KB，Win10/11 双击即用）。
+  > **SmartScreen 提示说明**：个人开源二进制未购买商业代码签名证书，首次运行可能触发 Windows SmartScreen 警告；运行前请务必使用 `Get-FileHash .\ChromeLiveAutoSetup.exe -Algorithm SHA256` 核对发布页提供的 `.sha256` 清单，或直接从源码本地编译。
+* **本地从源码编译**（同时生成 `.exe` 与 `.exe.sha256`）：
   ```powershell
   powershell -ExecutionPolicy Bypass -File .\tools\chrome-live-setup\build.ps1
   ```
 * **自动完成 + 合规人工交接**：
   1. 自动检查 `Node.js >= 20` 与 `Git`（缺失可一键调用 `winget` 安装），自动克隆 `chrome-live-for-antigravity`、执行 `setup` / `install --with-plugin` 并启动本地守护进程。
-  2. **绝不篡改 Chrome 安全配置**：卡在浏览器扩展加载步骤时，自动把隐藏的 `extension` 目录复制到剪贴板、提供一键打开 `chrome://extensions`（或 Edge 扩展页）与 `extension` 文件夹（可直接拖入），并在置顶窗口中每秒轮询 `/api/health`（带 HMAC-SHA256 签名），扩展连上立刻亮绿灯提示完成。
+  2. **绝不篡改 Chrome 安全配置**：将隐藏的 `extension` 目录复制到剪贴板、提供一键打开 `chrome://extensions`（或 Edge 扩展页）与 `extension` 文件夹，并在置顶窗口中轮询 `/api/health`（带 HMAC-SHA256 签名），扩展连上立刻亮绿灯。
   3. 支持命令行自检：`ChromeLiveAutoSetup.exe --check status.json`（退出码 `0` = 已连接，`2` = 守护进程在线但扩展未加载，`3` = 守护进程未启动）。
+
+### macOS / Linux (`setup-chrome-live.sh` & `Setup-ChromeLive.command`)
+
+* **运行向导**：
+  ```bash
+  bash ./tools/chrome-live-setup/setup-chrome-live.sh
+  ```
+  macOS 用户也可在访达中双击 `tools/chrome-live-setup/Setup-ChromeLive.command`。向导会自动校验 `Node.js >= 20` 与 `git`，克隆仓库并依次运行 `setup`、`install --with-plugin` 与 `start`，通过 `pbcopy` / `wl-copy` / `xclip` / `xsel` 复制 `extension/` 路径、尝试打开 `chrome://extensions` 与 `extension/` 目录，并使用内联 Node HMAC-SHA256 签名轮询 `http://127.0.0.1:28196/api/health` 直至扩展连接成功。
+* **非交互式诊断**：`bash ./tools/chrome-live-setup/setup-chrome-live.sh --check`（输出 JSON，退出码同为 `0` / `2` / `3`）。
 
 ---
 
@@ -186,17 +202,17 @@ node --test tests/mcp-server.test.mjs
 ```
 
 测试覆盖范围包括：
-- `stageAsset` 文件校验、SHA-256 计算与非法扩展名/超大文件拦截
-- `whisk_to_flow` 等流水线状态机完整生命周期（`pending -> running -> failed -> retry -> completed`）及跨进程磁盘持久化
+- `stageAsset` 文件校验、源目录白名单（含 `ULTRA_HUB_ALLOWED_DIRS` 与路径穿越/符号链接拦截）、SHA-256 计算与非法扩展名/超大文件拦截
+- `whisk_to_flow` 等流水线状态机完整生命周期（`pending -> running -> failed -> retry -> completed`）、多进程 `state.json.lock` 并发写入串行化及过期锁自动恢复
 - `flow_credits` / `colab_ccu` 额度账本差值与每小时消耗速率计算
-- `checkDrivers` 针对本地 Mock HTTP 服务的三种驱动状态识别
+- `checkDrivers` 针对本地 Mock HTTP 服务的驱动状态识别、`/api/health` HMAC-SHA256 请求头签名校验与代理环境变量绕过
 - 标准 MCP JSON-RPC 2.0（`initialize`、`ping`、`tools/list`、`tools/call`）及 `Content-Length` / 换行分隔双帧解析
 
 ---
 
 ## 发布到 GitHub
 
-1. 修改 `plugin.json` 中的 `"repository"` 字段为你的真实 GitHub 仓库地址，并更新 `README.md` / `README.en.md` 中的克隆地址与 CI 徽章链接。
+1. 修改 `plugin.json` 中的 `"repository"` 字段为你的真实 GitHub 仓库地址，并更新 `README.md` / `README.en.md` 中的克隆与 Release 下载地址。
 2. 在 GitHub 创建一个新的空仓库（例如 `google-ai-ultra-hub`）。
 3. 在本地仓库目录执行推送：
 

@@ -85,3 +85,9 @@ if ($LASTEXITCODE -ne 0) {
 
 $fileInfo = Get-Item -LiteralPath $ExePath
 Write-Host ("[build] OK: {0} ({1:N0} bytes)" -f $fileInfo.FullName, $fileInfo.Length) -ForegroundColor Green
+
+$ShaPath = "$ExePath.sha256"
+$hashHex = (Get-FileHash -LiteralPath $ExePath -Algorithm SHA256).Hash.ToLowerInvariant()
+$shaLine = "$hashHex  $($fileInfo.Name)`n"
+[System.IO.File]::WriteAllText($ShaPath, $shaLine, [System.Text.UTF8Encoding]::new($false))
+Write-Host ("[build] SHA-256: {0} -> {1}" -f $hashHex, $ShaPath) -ForegroundColor Green

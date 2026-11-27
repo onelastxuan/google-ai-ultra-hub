@@ -18,6 +18,9 @@ const DEFAULT_WORKFLOW_STEPS = {
   flow_batch: ["check_credits", "generate_clips", "collect_outputs"],
 };
 
+export const DEFAULT_LOCK_TIMEOUT_MS = 5000;
+export const DEFAULT_STALE_LOCK_MS = 15000;
+
 /**
  * Resolve the persistence directory and state file path.
  * Reads ULTRA_HUB_DATA_DIR dynamically so tests can isolate state cleanly.
@@ -32,6 +35,109 @@ export function resolveStatePath(options = {}) {
     dataDir: resolvedDir,
     stateFile: path.join(resolvedDir, "state.json"),
   };
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Acquire an exclusive multi-process lockfile at `<dataDir>/state.json.lock`,
+ * run `fn`, and always release the lockfile in `finally`.
+ * Recovers stale locks older than `staleLockMs` (default 15000ms) and retries
+ * with bounded backoff until `lockTimeoutMs` (default 5000ms).
+ */
+export async function withStateLock(fn, options = {}) {
+  if (typeof fn !== "function") {
+    throw new TypeError("withStateLock requires a callback function");
+  }
+
+  const { dataDir } = resolveStatePath(options);
+  const lockPath = path.join(dataDir, "state.json.lock");
+  const staleLockMs =
+    typeof options.staleLockMs === "number" &&
+    Number.isFinite(options.staleLockMs) &&
+    options.staleLockMs >= 0
+      ? options.staleLockMs
+      : DEFAULT_STALE_LOCK_MS;
+  const lockTimeoutMs =
+    typeof options.lockTimeoutMs === "number" &&
+    Number.isFinite(options.lockTimeoutMs) &&
+    options.lockTimeoutMs >= 0
+      ? options.lockTimeoutMs
+      : DEFAULT_LOCK_TIMEOUT_MS;
+
+  await fs.mkdir(dataDir, { recursive: true });
+  const deadline = Date.now() + lockTimeoutMs;
+  let attempt = 0;
+
+  while (true) {
+    let handle;
+    try {
+      handle = await fs.open(lockPath, "wx");
+    } catch (err) {
+      if (!err || (err.code !== "EEXIST" && err.code !== "EPERM")) {
+        throw err;
+      }
+
+      let isStale = false;
+      try {
+        const stat = await fs.stat(lockPath);
+        let ageMs = Date.now() - stat.mtimeMs;
+        try {
+          const raw = await fs.readFile(lockPath, "utf8");
+          if (raw.trim()) {
+            const parsed = JSON.parse(raw);
+            const createdMs = Date.parse(parsed?.createdAt);
+            if (Number.isFinite(createdMs)) {
+              ageMs = Date.now() - createdMs;
+            }
+          }
+        } catch {
+          // Lockfile may be mid-write or corrupted; fall back to stat.mtimeMs.
+        }
+        if (ageMs > staleLockMs) {
+          isStale = true;
+        }
+      } catch (statErr) {
+        if (statErr && statErr.code === "ENOENT") {
+          continue;
+        }
+      }
+
+      if (isStale) {
+        await fs.rm(lockPath, { force: true }).catch(() => {});
+        continue;
+      }
+
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new Error(
+          `Timed out after ${lockTimeoutMs}ms waiting for state lock at ${lockPath}`
+        );
+      }
+
+      const backoff = Math.min(50, 10 + attempt * 5) + Math.floor(Math.random() * 10);
+      attempt += 1;
+      await sleep(Math.min(remaining, Math.max(1, backoff)));
+      continue;
+    }
+
+    try {
+      try {
+        const payload = JSON.stringify({
+          pid: process.pid,
+          createdAt: new Date().toISOString(),
+        });
+        await handle.writeFile(`${payload}\n`, "utf8");
+      } finally {
+        await handle.close().catch(() => {});
+      }
+      return await fn();
+    } finally {
+      await fs.rm(lockPath, { force: true }).catch(() => {});
+    }
+  }
 }
 
 function createEmptyState() {
@@ -167,34 +273,36 @@ export async function createPipeline(
     throw new Error("workflow is required and must be a non-empty string");
   }
 
-  const state = await loadState(options);
-  const now = new Date().toISOString();
-  const pipelineId =
-    id && typeof id === "string" && id.trim()
-      ? id.trim()
-      : `pl_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`;
+  return withStateLock(async () => {
+    const state = await loadState(options);
+    const now = new Date().toISOString();
+    const pipelineId =
+      id && typeof id === "string" && id.trim()
+        ? id.trim()
+        : `pl_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`;
 
-  if (state.pipelines[pipelineId]) {
-    throw new Error(`Pipeline already exists: ${pipelineId}`);
-  }
+    if (state.pipelines[pipelineId]) {
+      throw new Error(`Pipeline already exists: ${pipelineId}`);
+    }
 
-  const normalizedSteps = normalizeSteps(steps, workflow.trim(), now);
-  const pipeline = {
-    id: pipelineId,
-    workflow: workflow.trim(),
-    title: title && typeof title === "string" ? title.trim() : workflow.trim(),
-    status: derivePipelineStatus(normalizedSteps, "pending"),
-    retries: 0,
-    steps: normalizedSteps,
-    artifacts: [],
-    metadata: metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata : {},
-    createdAt: now,
-    updatedAt: now,
-  };
+    const normalizedSteps = normalizeSteps(steps, workflow.trim(), now);
+    const pipeline = {
+      id: pipelineId,
+      workflow: workflow.trim(),
+      title: title && typeof title === "string" ? title.trim() : workflow.trim(),
+      status: derivePipelineStatus(normalizedSteps, "pending"),
+      retries: 0,
+      steps: normalizedSteps,
+      artifacts: [],
+      metadata: metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata : {},
+      createdAt: now,
+      updatedAt: now,
+    };
 
-  state.pipelines[pipelineId] = pipeline;
-  await saveState(state, options);
-  return pipeline;
+    state.pipelines[pipelineId] = pipeline;
+    await saveState(state, options);
+    return pipeline;
+  }, options);
 }
 
 export async function updatePipelineStep(
@@ -224,69 +332,71 @@ export async function updatePipelineStep(
     );
   }
 
-  const state = await loadState(options);
-  const pipeline = state.pipelines[pipelineId];
-  if (!pipeline) {
-    throw new Error(`Pipeline not found: ${pipelineId}`);
-  }
-
-  const now = new Date().toISOString();
-  let step = null;
-
-  if (Number.isInteger(stepIndex) && stepIndex >= 0 && stepIndex < pipeline.steps.length) {
-    step = pipeline.steps[stepIndex];
-  } else if (typeof stepName === "string" && stepName.trim()) {
-    const targetName = stepName.trim();
-    step = pipeline.steps.find((s) => s.name === targetName) || null;
-    if (!step) {
-      step = {
-        name: targetName,
-        status: "pending",
-        retries: 0,
-        artifacts: [],
-        error: null,
-        updatedAt: now,
-      };
-      pipeline.steps.push(step);
-    }
-  } else if (pipelineStatus === undefined) {
-    throw new Error("Either stepName or valid stepIndex is required when updating a step");
-  }
-
-  if (step) {
-    const previousStatus = step.status;
-    step.status = status;
-    step.updatedAt = now;
-
-    if (error !== undefined && error !== null) {
-      step.error = String(error);
-    } else if (status === "completed") {
-      step.error = null;
+  return withStateLock(async () => {
+    const state = await loadState(options);
+    const pipeline = state.pipelines[pipelineId];
+    if (!pipeline) {
+      throw new Error(`Pipeline not found: ${pipelineId}`);
     }
 
-    if (artifact !== undefined && artifact !== null) {
-      appendUniqueArtifact(step.artifacts, artifact);
-      appendUniqueArtifact(pipeline.artifacts, artifact);
+    const now = new Date().toISOString();
+    let step = null;
+
+    if (Number.isInteger(stepIndex) && stepIndex >= 0 && stepIndex < pipeline.steps.length) {
+      step = pipeline.steps[stepIndex];
+    } else if (typeof stepName === "string" && stepName.trim()) {
+      const targetName = stepName.trim();
+      step = pipeline.steps.find((s) => s.name === targetName) || null;
+      if (!step) {
+        step = {
+          name: targetName,
+          status: "pending",
+          retries: 0,
+          artifacts: [],
+          error: null,
+          updatedAt: now,
+        };
+        pipeline.steps.push(step);
+      }
+    } else if (pipelineStatus === undefined) {
+      throw new Error("Either stepName or valid stepIndex is required when updating a step");
     }
 
-    const shouldIncrementRetry =
-      typeof incrementRetry === "boolean"
-        ? incrementRetry
-        : previousStatus === "failed" && status === "running";
+    if (step) {
+      const previousStatus = step.status;
+      step.status = status;
+      step.updatedAt = now;
 
-    if (shouldIncrementRetry) {
-      step.retries = (step.retries || 0) + 1;
+      if (error !== undefined && error !== null) {
+        step.error = String(error);
+      } else if (status === "completed") {
+        step.error = null;
+      }
+
+      if (artifact !== undefined && artifact !== null) {
+        appendUniqueArtifact(step.artifacts, artifact);
+        appendUniqueArtifact(pipeline.artifacts, artifact);
+      }
+
+      const shouldIncrementRetry =
+        typeof incrementRetry === "boolean"
+          ? incrementRetry
+          : previousStatus === "failed" && status === "running";
+
+      if (shouldIncrementRetry) {
+        step.retries = (step.retries || 0) + 1;
+        pipeline.retries = (pipeline.retries || 0) + 1;
+      }
+    } else if (incrementRetry === true) {
       pipeline.retries = (pipeline.retries || 0) + 1;
     }
-  } else if (incrementRetry === true) {
-    pipeline.retries = (pipeline.retries || 0) + 1;
-  }
 
-  pipeline.status = pipelineStatus || derivePipelineStatus(pipeline.steps, status);
-  pipeline.updatedAt = now;
+    pipeline.status = pipelineStatus || derivePipelineStatus(pipeline.steps, status);
+    pipeline.updatedAt = now;
 
-  await saveState(state, options);
-  return pipeline;
+    await saveState(state, options);
+    return pipeline;
+  }, options);
 }
 
 export async function getPipeline(pipelineId, options = {}) {
@@ -405,22 +515,26 @@ export async function logQuota(
       ? new Date(timestamp).toISOString()
       : new Date().toISOString();
 
-  const state = await loadState(options);
-  const entry = {
-    timestamp: ts,
-    remaining,
-    total: total ?? null,
-    note: note ? String(note) : null,
-    source: source ? String(source) : null,
-  };
+  return withStateLock(async () => {
+    const state = await loadState(options);
+    const entry = {
+      timestamp: ts,
+      remaining,
+      total: total ?? null,
+      note: note ? String(note) : null,
+      source: source ? String(source) : null,
+    };
 
-  state.quota[kind].push(entry);
-  if (state.quota[kind].length > 500) {
-    state.quota[kind] = state.quota[kind].slice(-500);
-  }
+    state.quota[kind].push(entry);
+    if (state.quota[kind].length > 500) {
+      state.quota[kind] = state.quota[kind].slice(-500);
+    }
 
-  await saveState(state, options);
-  return getQuotaSummary({ kind }, options);
+    await saveState(state, options);
+    return {
+      [kind]: summarizeSeries(state.quota[kind]),
+    };
+  }, options);
 }
 
 export async function getQuotaSummary({ kind } = {}, options = {}) {
