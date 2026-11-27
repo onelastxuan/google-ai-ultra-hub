@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "google-ai-ultra-hub_mcp": {
+      "command": "node",
+      "args": ["__PLUGIN_ROOT__/mcp-server/index.mjs"]
+    }
+  }
+}

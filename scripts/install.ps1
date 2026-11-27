@@ -3,8 +3,11 @@
 .SYNOPSIS
     Install or update the google-ai-ultra-hub Antigravity plugin (Windows PowerShell).
 .DESCRIPTION
-    Idempotently copies plugin.json, assets/, rules/, skills/, and README.md
-    into ~/.gemini/config/plugins/google-ai-ultra-hub (excluding .git/ and scripts/).
+    Idempotently copies plugin.json, mcp_config.json, README.md, README.en.md,
+    assets/, rules/, skills/, and mcp-server/ into
+    ~/.gemini/config/plugins/google-ai-ultra-hub (excluding .git/, scripts/, tests/, .github/).
+    Rewrites __PLUGIN_ROOT__ and ${PLUGIN_DIR} in the installed mcp_config.json
+    with the JSON-safe forward-slashed installation path.
 #>
 
 [CmdletBinding()]
@@ -30,10 +33,13 @@ if (-not (Test-Path -LiteralPath $TargetRoot)) {
     New-Item -ItemType Directory -Path $TargetRoot -Force | Out-Null
 }
 
-$FileItems = @("plugin.json", "README.md")
+$ResolvedTarget = (Resolve-Path -LiteralPath $TargetRoot).Path
+$JsonSafeRoot = $ResolvedTarget.Replace('\', '/').TrimEnd('/')
+
+$FileItems = @("plugin.json", "mcp_config.json", "README.md", "README.en.md")
 foreach ($file in $FileItems) {
     $src = Join-Path $RepoRoot $file
-    $dst = Join-Path $TargetRoot $file
+    $dst = Join-Path $ResolvedTarget $file
     if (Test-Path -LiteralPath $src -PathType Leaf) {
         Copy-Item -LiteralPath $src -Destination $dst -Force
         Write-Host "  [OK] Copied file: $file" -ForegroundColor Green
@@ -42,10 +48,21 @@ foreach ($file in $FileItems) {
     }
 }
 
-$DirItems = @("assets", "rules", "skills")
+$InstalledMcpConfig = Join-Path $ResolvedTarget "mcp_config.json"
+if (Test-Path -LiteralPath $InstalledMcpConfig -PathType Leaf) {
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $mcpContent = [System.IO.File]::ReadAllText($InstalledMcpConfig, $utf8NoBom)
+    $updatedContent = $mcpContent.Replace("__PLUGIN_ROOT__", $JsonSafeRoot).Replace('${PLUGIN_DIR}', $JsonSafeRoot)
+    if ($updatedContent -ne $mcpContent) {
+        [System.IO.File]::WriteAllText($InstalledMcpConfig, $updatedContent, $utf8NoBom)
+        Write-Host "  [OK] Configured mcp_config.json root -> $JsonSafeRoot" -ForegroundColor Green
+    }
+}
+
+$DirItems = @("assets", "rules", "skills", "mcp-server")
 foreach ($dir in $DirItems) {
     $srcDir = Join-Path $RepoRoot $dir
-    $dstDir = Join-Path $TargetRoot $dir
+    $dstDir = Join-Path $ResolvedTarget $dir
     if (Test-Path -LiteralPath $dstDir) {
         Remove-Item -LiteralPath $dstDir -Recurse -Force
     }
@@ -55,6 +72,14 @@ foreach ($dir in $DirItems) {
     } else {
         Write-Warning "  [SKIP] Missing directory: $dir/"
     }
+}
+
+$NodeCmd = Get-Command node -ErrorAction SilentlyContinue
+if ($NodeCmd) {
+    $NodeVersionRaw = (& node -v 2>$null)
+    Write-Host "  [INFO] Detected Node.js $NodeVersionRaw for local MCP server." -ForegroundColor Cyan
+} else {
+    Write-Warning "  [WARN] Node.js (>=20) not found on PATH; google-ai-ultra-hub MCP server requires Node.js >=20."
 }
 
 $ChromeLiveDir = Join-Path $HOME ".gemini\config\plugins\chrome-live-for-antigravity"

@@ -1,8 +1,8 @@
 {
   "name": "google-ai-ultra-hub",
   "displayName": "Google AI Ultra Hub",
-  "version": "0.1.0",
-  "description": "Operate Google AI Ultra exclusive web tools (Flow, Whisk, NotebookLM, Colab) directly from Antigravity via silent background browser tabs — no tab juggling required.",
+  "version": "0.2.0",
+  "description": "Operate Google AI Ultra exclusive web tools (Flow, Whisk, NotebookLM, Colab) directly from Antigravity with a local MCP state/asset/quota server and silent background browser tabs.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "onelastxuan",

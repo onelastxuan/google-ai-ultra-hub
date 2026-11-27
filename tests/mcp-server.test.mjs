@@ -1,0 +1,492 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { PassThrough } from "node:stream";
+import { afterEach, describe, it } from "node:test";
+
+import { stageAsset } from "../mcp-server/lib/assets.mjs";
+import { checkDrivers } from "../mcp-server/lib/drivers.mjs";
+import {
+  createPipeline,
+  getPipeline,
+  getQuotaSummary,
+  listPipelines,
+  logQuota,
+  updatePipelineStep,
+} from "../mcp-server/lib/store.mjs";
+import {
+  createServer,
+  handleRpcMessage,
+  startStdioServer,
+} from "../mcp-server/index.mjs";
+
+const tempDirs = [];
+
+async function makeTempDir(prefix = "ultra-hub-test-") {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+describe("assets.mjs - stageAsset", () => {
+  it("stages a valid image with SHA-256 and collision-safe filename", async () => {
+    const workDir = await makeTempDir();
+    const stagingDir = path.join(workDir, "staging");
+    const srcFile = path.join(workDir, "Hero Keyframe!.PNG");
+    const content = Buffer.from("fake-png-payload-12345");
+    await fs.writeFile(srcFile, content);
+
+    const expectedSha = crypto.createHash("sha256").update(content).digest("hex");
+    const result = await stageAsset({
+      sourcePath: srcFile,
+      target: "flow",
+      allowedKind: "image",
+      stagingDir,
+    });
+
+    assert.equal(result.sha256, expectedSha);
+    assert.equal(result.bytes, content.length);
+    assert.equal(result.fileName, `Hero_Keyframe-${expectedSha.slice(0, 8)}.png`);
+    assert.equal(result.stagedPath, path.join(stagingDir, result.fileName));
+    assert.equal(result.target, "flow");
+
+    const copied = await fs.readFile(result.stagedPath);
+    assert.deepEqual(copied, content);
+  });
+
+  it("rejects missing files, disallowed extensions, and oversized files", async () => {
+    const workDir = await makeTempDir();
+    const stagingDir = path.join(workDir, "staging");
+
+    await assert.rejects(
+      () =>
+        stageAsset({
+          sourcePath: path.join(workDir, "nonexistent.png"),
+          stagingDir,
+        }),
+      /does not exist/i
+    );
+
+    const exeFile = path.join(workDir, "bad.exe");
+    await fs.writeFile(exeFile, "MZ");
+    await assert.rejects(
+      () =>
+        stageAsset({
+          sourcePath: exeFile,
+          allowedKind: "any",
+          stagingDir,
+        }),
+      /Disallowed file extension/i
+    );
+
+    const pdfFile = path.join(workDir, "paper.pdf");
+    await fs.writeFile(pdfFile, "%PDF-1.4");
+    await assert.rejects(
+      () =>
+        stageAsset({
+          sourcePath: pdfFile,
+          allowedKind: "image",
+          stagingDir,
+        }),
+      /Disallowed file extension/i
+    );
+
+    const bigTxt = path.join(workDir, "notes.txt");
+    await fs.writeFile(bigTxt, "0123456789abcdef");
+    await assert.rejects(
+      () =>
+        stageAsset({
+          sourcePath: bigTxt,
+          allowedKind: "document",
+          maxBytes: 8,
+          stagingDir,
+        }),
+      /exceeds maximum allowed limit/i
+    );
+  });
+});
+
+describe("store.mjs - pipeline state machine & persistence", () => {
+  it("persists create -> running -> failed -> retry -> completed lifecycle across reloads", async () => {
+    const dataDir = await makeTempDir("ultra-hub-data-");
+    const prevEnv = process.env.ULTRA_HUB_DATA_DIR;
+    process.env.ULTRA_HUB_DATA_DIR = dataDir;
+
+    try {
+      const created = await createPipeline({
+        id: "pl_whisk_flow_1",
+        workflow: "whisk_to_flow",
+        title: "Cyberpunk Rain Scene",
+      });
+
+      assert.equal(created.id, "pl_whisk_flow_1");
+      assert.equal(created.status, "pending");
+      assert.equal(created.retries, 0);
+      assert.equal(created.steps.length, 4);
+
+      const running = await updatePipelineStep({
+        pipelineId: created.id,
+        stepName: "whisk_remix",
+        status: "running",
+      });
+      assert.equal(running.status, "running");
+
+      const failed = await updatePipelineStep({
+        pipelineId: created.id,
+        stepName: "whisk_remix",
+        status: "failed",
+        error: "Temporary network timeout",
+      });
+      assert.equal(failed.status, "failed");
+      assert.equal(failed.retries, 0);
+
+      // Retry transition: failed -> running increments retry counter
+      const retried = await updatePipelineStep({
+        pipelineId: created.id,
+        stepName: "whisk_remix",
+        status: "running",
+      });
+      assert.equal(retried.status, "running");
+      assert.equal(retried.retries, 1);
+      assert.equal(retried.steps[0].retries, 1);
+
+      await updatePipelineStep({
+        pipelineId: created.id,
+        stepName: "whisk_remix",
+        status: "completed",
+        artifact: "/tmp/keyframe.png",
+      });
+      await updatePipelineStep({
+        pipelineId: created.id,
+        stepName: "stage_keyframe",
+        status: "completed",
+      });
+      await updatePipelineStep({
+        pipelineId: created.id,
+        stepName: "flow_animate",
+        status: "completed",
+      });
+      const completed = await updatePipelineStep({
+        pipelineId: created.id,
+        stepName: "download_clip",
+        status: "completed",
+        artifact: "/tmp/final-clip.mp4",
+      });
+
+      assert.equal(completed.status, "completed");
+      assert.deepEqual(completed.artifacts, ["/tmp/keyframe.png", "/tmp/final-clip.mp4"]);
+
+      // Reload from disk via getPipeline and listPipelines
+      const reloaded = await getPipeline(created.id);
+      assert.ok(reloaded);
+      assert.equal(reloaded.status, "completed");
+      assert.equal(reloaded.retries, 1);
+      assert.equal(reloaded.steps[0].error, null);
+
+      const listed = await listPipelines({ workflow: "whisk_to_flow" });
+      assert.equal(listed.length, 1);
+      assert.equal(listed[0].id, created.id);
+    } finally {
+      if (prevEnv === undefined) {
+        delete process.env.ULTRA_HUB_DATA_DIR;
+      } else {
+        process.env.ULTRA_HUB_DATA_DIR = prevEnv;
+      }
+    }
+  });
+});
+
+describe("store.mjs - quota ledger", () => {
+  it("logs snapshots and computes delta, netDelta, and burnRatePerHour", async () => {
+    const dataDir = await makeTempDir("ultra-hub-quota-");
+
+    await logQuota(
+      {
+        kind: "flow_credits",
+        remaining: 1000,
+        total: 1000,
+        timestamp: "2026-11-27T10:00:00.000Z",
+        source: "flow.google",
+      },
+      { dataDir }
+    );
+    await logQuota(
+      {
+        kind: "flow_credits",
+        remaining: 850,
+        total: 1000,
+        timestamp: "2026-11-27T11:00:00.000Z",
+        note: "Veo clip 1",
+      },
+      { dataDir }
+    );
+    const summary = await logQuota(
+      {
+        kind: "flow_credits",
+        remaining: 700,
+        total: 1000,
+        timestamp: "2026-11-27T12:00:00.000Z",
+        note: "Veo clip 2",
+      },
+      { dataDir }
+    );
+
+    const fc = summary.flow_credits;
+    assert.equal(fc.count, 3);
+    assert.equal(fc.latestRemaining, 700);
+    assert.equal(fc.deltaSincePrevious, -150);
+    assert.equal(fc.netDelta, -300);
+    assert.equal(fc.totalConsumed, 300);
+    assert.equal(fc.burnRatePerHour, 150);
+
+    const allSummary = await getQuotaSummary({}, { dataDir });
+    assert.equal(allSummary.flow_credits.latestRemaining, 700);
+    assert.equal(allSummary.colab_ccu.count, 0);
+    assert.equal(allSummary.colab_ccu.latestRemaining, null);
+  });
+});
+
+describe("drivers.mjs - checkDrivers", () => {
+  it("detects chrome-live-ready, chrome-live-extension-disconnected, and fallback-builtin-browser", async () => {
+    let mode = "connected";
+    const server = http.createServer((req, res) => {
+      if (req.url === "/health") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            extensionConnected: mode === "connected",
+            tabs: mode === "connected" ? 2 : 0,
+          })
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    const healthUrl = `http://127.0.0.1:${address.port}/health`;
+
+    try {
+      const ready = await checkDrivers({ chromeLiveUrl: healthUrl, timeoutMs: 1000 });
+      assert.equal(ready.status, "chrome-live-ready");
+      assert.equal(ready.chromeLiveReachable, true);
+      assert.equal(ready.extensionConnected, true);
+
+      mode = "disconnected";
+      const disconnected = await checkDrivers({ chromeLiveUrl: healthUrl, timeoutMs: 1000 });
+      assert.equal(disconnected.status, "chrome-live-extension-disconnected");
+      assert.equal(disconnected.chromeLiveReachable, true);
+      assert.equal(disconnected.extensionConnected, false);
+      assert.match(disconnected.remediation, /extension is disconnected/i);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+
+    // Closed port -> unreachable -> fallback
+    const unreachable = await checkDrivers({ chromeLiveUrl: healthUrl, timeoutMs: 500 });
+    assert.equal(unreachable.status, "fallback-builtin-browser");
+    assert.equal(unreachable.chromeLiveReachable, false);
+    assert.equal(unreachable.fallbackAvailable, true);
+  });
+});
+
+describe("index.mjs - MCP JSON-RPC 2.0 dispatch & dual stdio framing", () => {
+  it("handles initialize, notifications/initialized, ping, tools/list, and tools/call end-to-end", async () => {
+    const tempRoot = await makeTempDir("ultra-hub-mcp-");
+    const dataDir = path.join(tempRoot, "data");
+    const stagingDir = path.join(tempRoot, "staging");
+    const srcImage = path.join(tempRoot, "scene.webp");
+    await fs.writeFile(srcImage, "webp-bytes");
+
+    const server = createServer({
+      dataDir,
+      stagingDir,
+      chromeLiveUrl: "http://127.0.0.1:1/health",
+      timeoutMs: 300,
+    });
+
+    const initRes = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2024-11-05", clientInfo: { name: "test", version: "1.0" } },
+    });
+    assert.equal(initRes.id, 1);
+    assert.equal(initRes.result.serverInfo.name, "google-ai-ultra-hub");
+    assert.equal(initRes.result.serverInfo.version, "0.2.0");
+
+    const notifRes = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      method: "notifications/initialized",
+    });
+    assert.equal(notifRes, null);
+
+    const pingRes = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "ping",
+    });
+    assert.deepEqual(pingRes.result, {});
+
+    const listRes = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/list",
+    });
+    const toolNames = listRes.result.tools.map((t) => t.name);
+    assert.deepEqual(toolNames, [
+      "ultra_check_drivers",
+      "ultra_stage_asset",
+      "ultra_pipeline_create",
+      "ultra_pipeline_update",
+      "ultra_pipeline_status",
+      "ultra_quota_log",
+    ]);
+
+    // 1. ultra_check_drivers
+    const driverCall = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "ultra_check_drivers", arguments: {} },
+    });
+    const driverPayload = JSON.parse(driverCall.result.content[0].text);
+    assert.equal(driverPayload.status, "fallback-builtin-browser");
+
+    // 2. ultra_stage_asset
+    const stageCall = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 5,
+      method: "tools/call",
+      params: {
+        name: "ultra_stage_asset",
+        arguments: { sourcePath: srcImage, target: "whisk", allowedKind: "image" },
+      },
+    });
+    const stagePayload = JSON.parse(stageCall.result.content[0].text);
+    assert.equal(stagePayload.target, "whisk");
+    assert.match(stagePayload.fileName, /^scene-[0-9a-f]{8}\.webp$/);
+
+    // 3. ultra_pipeline_create + update + status
+    const createCall = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 6,
+      method: "tools/call",
+      params: {
+        name: "ultra_pipeline_create",
+        arguments: { workflow: "notebooklm_to_colab", title: "Paper Eval" },
+      },
+    });
+    const createdPipeline = JSON.parse(createCall.result.content[0].text);
+    assert.equal(createdPipeline.status, "pending");
+
+    const updateCall = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 7,
+      method: "tools/call",
+      params: {
+        name: "ultra_pipeline_update",
+        arguments: {
+          pipelineId: createdPipeline.id,
+          stepName: "notebooklm_ingest",
+          status: "completed",
+          artifact: "nb_123",
+        },
+      },
+    });
+    const updatedPipeline = JSON.parse(updateCall.result.content[0].text);
+    assert.equal(updatedPipeline.status, "running");
+
+    const statusCall = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 8,
+      method: "tools/call",
+      params: {
+        name: "ultra_pipeline_status",
+        arguments: { pipelineId: createdPipeline.id },
+      },
+    });
+    const statusPayload = JSON.parse(statusCall.result.content[0].text);
+    assert.equal(statusPayload.found, true);
+    assert.equal(statusPayload.pipeline.artifacts[0], "nb_123");
+
+    // 4. ultra_quota_log (write + read)
+    const quotaWrite = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/call",
+      params: {
+        name: "ultra_quota_log",
+        arguments: { kind: "colab_ccu", remaining: 1920, total: 2000, source: "colab" },
+      },
+    });
+    const quotaWritePayload = JSON.parse(quotaWrite.result.content[0].text);
+    assert.equal(quotaWritePayload.logged, true);
+    assert.equal(quotaWritePayload.summary.colab_ccu.latestRemaining, 1920);
+
+    const quotaRead = await server.handleRpcMessage({
+      jsonrpc: "2.0",
+      id: 10,
+      method: "tools/call",
+      params: { name: "ultra_quota_log", arguments: {} },
+    });
+    const quotaReadPayload = JSON.parse(quotaRead.result.content[0].text);
+    assert.equal(quotaReadPayload.logged, false);
+    assert.equal(quotaReadPayload.summary.colab_ccu.latestRemaining, 1920);
+
+    // Unknown tool returns JSON-RPC -32602
+    const unknownTool = await handleRpcMessage(
+      {
+        jsonrpc: "2.0",
+        id: 11,
+        method: "tools/call",
+        params: { name: "does_not_exist", arguments: {} },
+      },
+      { dataDir, stagingDir }
+    );
+    assert.equal(unknownTool.error.code, -32602);
+  });
+
+  it("supports both Content-Length and newline-delimited JSON-RPC over stdio", async () => {
+    const tempRoot = await makeTempDir("ultra-hub-stdio-");
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const chunks = [];
+    output.on("data", (c) => chunks.push(c));
+
+    const stdio = startStdioServer({
+      input,
+      output,
+      dataDir: path.join(tempRoot, "data"),
+      stagingDir: path.join(tempRoot, "staging"),
+    });
+
+    // Send Content-Length framed ping
+    const msg1 = JSON.stringify({ jsonrpc: "2.0", id: "cl-1", method: "ping" });
+    input.write(`Content-Length: ${Buffer.byteLength(msg1, "utf8")}\r\n\r\n${msg1}`);
+
+    // Send newline-delimited tools/list
+    const msg2 = JSON.stringify({ jsonrpc: "2.0", id: "jl-2", method: "tools/list" });
+    input.write(`${msg2}\n`);
+    input.end();
+
+    await stdio.flush();
+    const combined = Buffer.concat(chunks).toString("utf8");
+
+    assert.match(combined, /Content-Length:\s*\d+\r\n\r\n\{"jsonrpc":"2\.0","id":"cl-1","result":\{\}\}/);
+    assert.match(combined, /\{"jsonrpc":"2\.0","id":"jl-2","result":\{"tools":\[/);
+  });
+});

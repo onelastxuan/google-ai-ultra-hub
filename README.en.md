@@ -1,10 +1,44 @@
 # Google AI Ultra Hub
 
+[![CI](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml)
+![Version](https://img.shields.io/badge/version-v0.2.0-blue.svg)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933.svg)
+
 [简体中文文档](./README.md)
 
-**Google AI Ultra Hub** is an Antigravity plugin that unifies Google AI Ultra's exclusive web tools — **Google Flow**, **Google Whisk**, **NotebookLM**, and **Google Colab (GPU/TPU CCUs)** — inside a single conversational workflow.
+**Google AI Ultra Hub** (**v0.2.0**) is an Antigravity plugin that unifies Google AI Ultra's exclusive web tools — **Google Flow**, **Google Whisk**, **NotebookLM**, and **Google Colab (GPU/TPU CCUs)** — inside a single conversational workflow, backed by a zero-dependency local **Node.js MCP Server** for driver diagnostics, asset staging, persisted pipeline state machines, and quota ledger tracking.
 
 Stop juggling browser tabs, losing window focus, or repeating manual UI steps. Run video generation, multi-image remixing, grounded research, and GPU notebook execution quietly from Antigravity.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  AG["Antigravity Agent"] --> HUB["google-ai-ultra-hub"]
+
+  subgraph HUB["google-ai-ultra-hub (v0.2.0)"]
+    SK["5 Tool Skills (Router & Playbooks)"]
+    MCP["Local MCP Server (Node.js stdio)"]
+    STORE["State & Quota Store (~/.google-ai-ultra-hub/state.json)"]
+    MCP <--> STORE
+  end
+
+  HUB --> CL["Chrome Live Driver (127.0.0.1:28196)"]
+  HUB --> BB["Built-in Browser Fallback"]
+
+  CL --> ULTRA["Google AI Ultra Web Suite"]
+  BB --> ULTRA
+
+  subgraph ULTRA["Google AI Ultra Web Suite"]
+    FLOW["Google Flow (Veo & AI Credits)"]
+    WHISK["Google Whisk (Subject/Scene/Style)"]
+    NLM["NotebookLM (Sources & Audio Overview)"]
+    COLAB["Google Colab (GPU/TPU CCUs)"]
+  end
+```
 
 ---
 
@@ -16,9 +50,12 @@ Stop juggling browser tabs, losing window focus, or repeating manual UI steps. R
   - **NotebookLM** (`google-notebooklm`): Open or create notebooks, upload local PDF/Markdown/TXT sources, add web/YouTube links, ask grounded questions, save Studio notes, and trigger Audio Overviews.
   - **Google Colab** (`google-colab`): Switch to GPU/TPU runtimes (leveraging Ultra's 2,000 monthly CCUs), run cells, inspect outputs, and cleanly disconnect runtimes afterward to prevent CCU waste.
   - **Unified Hub & Status Router** (`ai-ultra-hub`): Cross-tool pipelines (e.g., Whisk keyframe -> Flow video) and read-only AI Credits / plan checks via Flow or `https://one.google.com`.
+- **Zero-Dependency Local MCP Server (`mcp-server/`)**:
+  - Standard JSON-RPC 2.0 over stdio supporting both `Content-Length` framing and newline-delimited JSON-RPC.
+  - Provides driver readiness diagnostics, SHA-256 asset validation/staging, atomic JSON pipeline state persistence, and AI Credits / Colab CCU burn-rate tracking.
 - **Dual-Driver Architecture**:
   - **Silent Background Default (`chrome-live`)**: Uses `chrome-live-for-antigravity_chrome-live` MCP tools inside your already signed-in Chrome in the collapsed `Live · Active` background tab group — no focus stealing, with an inline live preview card.
-  - **Graceful Fallback (`browser` subagent)**: Automatically falls back to Antigravity's built-in `browser` subagent/skill when `chrome-live` is not installed.
+  - **Graceful Fallback (`browser` subagent)**: Automatically falls back to Antigravity's built-in `browser` subagent/skill when `chrome-live` is unavailable or disconnected.
 - **Strict Safety Guardrails**:
   - Zero access to billing, checkout, payment, or subscription upgrade/cancellation routes (`/checkout`, `/pay`, `/billing`).
   - Never bypasses Google sign-in, 2FA, or CAPTCHAs (delegates cleanly back to the user).
@@ -27,27 +64,52 @@ Stop juggling browser tabs, losing window focus, or repeating manual UI steps. R
 
 ---
 
+## MCP Tools (`google-ai-ultra-hub_mcp`)
+
+| Tool | Purpose | Key Parameters |
+|---|---|---|
+| `ultra_check_drivers` | Probes Chrome Live (`127.0.0.1:28196/health`) and returns `chrome-live-ready`, `chrome-live-extension-disconnected`, or `fallback-builtin-browser` diagnostics | `chromeLiveUrl?`, `timeoutMs?` |
+| `ultra_stage_asset` | Validates file existence, size cap (default 50MB), and allowed extensions (`image` / `document` / `any`), hashes with SHA-256, and stages to `~/.chrome-live-antigravity/uploads/<name>-<hash8><ext>` | `sourcePath`, `target?`, `allowedKind?`, `maxBytes?` |
+| `ultra_pipeline_create` | Creates a persisted multi-step workflow run (`whisk_to_flow`, `notebooklm_to_colab`, `flow_batch`, or custom) | `workflow`, `title?`, `steps?`, `id?`, `metadata?` |
+| `ultra_pipeline_update` | Updates a step (`pending \| running \| completed \| failed`), attaches artifact paths, records errors, and tracks retries | `pipelineId`, `status`, `stepName?`, `stepIndex?`, `artifact?`, `error?`, `incrementRetry?` |
+| `ultra_pipeline_status` | Queries a specific `pipelineId` or lists recent persisted pipeline runs | `pipelineId?`, `status?`, `workflow?`, `limit?` |
+| `ultra_quota_log` | Logs a `flow_credits` or `colab_ccu` snapshot and computes delta & hourly burn rate, or reads the current ledger summary when `remaining` is omitted | `kind?`, `remaining?`, `total?`, `note?`, `source?` |
+
+---
+
 ## Repository Structure
 
 ```text
 google-ai-ultra-hub/
-├── plugin.json                    # Antigravity plugin manifest
+├── .github/
+│   └── workflows/
+│       └── ci.yml                   # GitHub Actions CI (config validation, frontmatter check, unit tests)
+├── plugin.json                      # Antigravity plugin manifest
+├── mcp_config.json                  # Local MCP Server configuration
 ├── assets/
-│   └── logo.svg                   # 128x128 square SVG icon
+│   └── logo.svg                     # 128x128 square SVG icon
+├── mcp-server/
+│   ├── index.mjs                    # Zero-dependency Node.js (>=20) MCP stdio server
+│   └── lib/
+│       ├── assets.mjs               # Extension whitelist, SHA-256 hashing & safe staging
+│       ├── drivers.mjs              # Chrome Live health probe & fallback diagnostics
+│       └── store.mjs                # Atomic state.json persistence (pipelines & quota ledger)
 ├── rules/
-│   └── AGENTS.md                  # Always-on routing & safety guardrails
+│   └── AGENTS.md                    # Always-on routing & safety guardrails
 ├── skills/
-│   ├── ai-ultra-hub/SKILL.md      # Unified router, AI Credits check & chaining
-│   ├── google-flow/SKILL.md       # Google Flow operational playbook
-│   ├── google-whisk/SKILL.md      # Google Whisk operational playbook
-│   ├── google-notebooklm/SKILL.md # NotebookLM operational playbook
-│   └── google-colab/SKILL.md      # Google Colab GPU/CCU playbook
+│   ├── ai-ultra-hub/SKILL.md        # Unified router, MCP orchestration, AI Credits check & chaining
+│   ├── google-flow/SKILL.md         # Google Flow operational playbook
+│   ├── google-whisk/SKILL.md        # Google Whisk operational playbook
+│   ├── google-notebooklm/SKILL.md   # NotebookLM operational playbook
+│   └── google-colab/SKILL.md        # Google Colab GPU/CCU playbook
 ├── scripts/
-│   ├── install.ps1                # Windows PowerShell installer
-│   └── install.sh                 # macOS / Linux Bash installer
-├── README.md                      # Primary Simplified Chinese README
-├── README.en.md                   # English README
-├── LICENSE                        # MIT License
+│   ├── install.ps1                  # Windows PowerShell installer
+│   └── install.sh                   # macOS / Linux Bash installer
+├── tests/
+│   └── mcp-server.test.mjs          # Automated unit tests using node:test
+├── README.md                        # Primary Simplified Chinese README
+├── README.en.md                     # English README
+├── LICENSE                          # MIT License
 └── .gitignore
 ```
 
@@ -55,7 +117,9 @@ google-ai-ultra-hub/
 
 ## One-Command Installation
 
-Both installers idempotently copy the plugin bundle (`plugin.json`, `assets/`, `rules/`, `skills/`, `README.md`) into `~/.gemini/config/plugins/google-ai-ultra-hub` (excluding `.git/` and `scripts/`).
+> **Prerequisite:** **Node.js >= 20** is required to run the bundled `google-ai-ultra-hub` MCP Server.
+
+Both installers idempotently copy the plugin bundle (`plugin.json`, `mcp_config.json`, `README.md`, `README.en.md`, `assets/`, `rules/`, `skills/`, `mcp-server/`) into `~/.gemini/config/plugins/google-ai-ultra-hub` (excluding `.git/`, `scripts/`, `tests/`, and `.github/`) and rewrite any path placeholders inside the installed `mcp_config.json` to the resolved installation path.
 
 ### Windows (PowerShell)
 
@@ -86,9 +150,26 @@ Reload or restart Antigravity after installing.
 
 ---
 
+## Development & Testing (`node --test`)
+
+This repository has **zero external npm dependencies**. Run the full test suite directly with Node's built-in test runner:
+
+```bash
+node --test tests/mcp-server.test.mjs
+```
+
+The test suite verifies:
+- `stageAsset` validation, SHA-256 hashing, and rejection of missing/disallowed/oversized files
+- Pipeline state machine lifecycle (`pending -> running -> failed -> retry -> completed`) with disk reload persistence
+- Quota ledger snapshots, delta calculation, and hourly burn-rate metrics
+- `checkDrivers` against a local mock HTTP server (`connected`, `disconnected`, and `unreachable`)
+- End-to-end MCP JSON-RPC 2.0 dispatch (`initialize`, `ping`, `tools/list`, `tools/call`) and dual stdio framing (`Content-Length` & newline-delimited JSON-RPC)
+
+---
+
 ## Publishing to GitHub
 
-1. Update `"repository"` in `plugin.json` and the clone URLs in `README.md` / `README.en.md` to match your GitHub username.
+1. Update `"repository"` in `plugin.json` and the clone URLs / CI badge in `README.md` and `README.en.md` to match your GitHub username.
 2. Create an empty repository named `google-ai-ultra-hub` on GitHub.
 3. Push the local `main` branch:
 

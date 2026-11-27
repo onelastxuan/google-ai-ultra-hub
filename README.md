@@ -1,10 +1,44 @@
 # Google AI Ultra Hub
 
+[![CI](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/onelastxuan/google-ai-ultra-hub/actions/workflows/ci.yml)
+![Version](https://img.shields.io/badge/version-v0.2.0-blue.svg)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933.svg)
+
 [English Documentation](./README.en.md)
 
-**Google AI Ultra Hub** 是一个专为 Antigravity 打造的插件，将 **Google AI Ultra** 会员专属的网页端权益工具——**Google Flow**、**Google Whisk**、**NotebookLM** 与 **Google Colab (GPU/TPU CCU)**——统一整合到对话工作流中。
+**Google AI Ultra Hub** 是一个专为 Antigravity 打造的插件（**v0.2.0**），将 **Google AI Ultra** 会员专属的网页端权益工具——**Google Flow**、**Google Whisk**、**NotebookLM** 与 **Google Colab (GPU/TPU CCU)**——统一整合到对话工作流中，并内置零依赖本地 **Node.js MCP Server** 提供驱动诊断、资产校验暂存、跨工具流水线状态机与额度账本能力。
 
 无需在十几个浏览器标签页之间来回切换，也无需重复登录或中断当前窗口焦点，即可在后台静默完成视频生成、图像混搭、资料分析与 GPU 算力调度。
+
+---
+
+## 架构总览
+
+```mermaid
+flowchart LR
+  AG["Antigravity Agent"] --> HUB["google-ai-ultra-hub"]
+
+  subgraph HUB["google-ai-ultra-hub (v0.2.0)"]
+    SK["5 Tool Skills (Router & Playbooks)"]
+    MCP["Local MCP Server (Node.js stdio)"]
+    STORE["State & Quota Store (~/.google-ai-ultra-hub/state.json)"]
+    MCP <--> STORE
+  end
+
+  HUB --> CL["Chrome Live Driver (127.0.0.1:28196)"]
+  HUB --> BB["Built-in Browser Fallback"]
+
+  CL --> ULTRA["Google AI Ultra Web Suite"]
+  BB --> ULTRA
+
+  subgraph ULTRA["Google AI Ultra Web Suite"]
+    FLOW["Google Flow (Veo & AI Credits)"]
+    WHISK["Google Whisk (Subject/Scene/Style)"]
+    NLM["NotebookLM (Sources & Audio Overview)"]
+    COLAB["Google Colab (GPU/TPU CCUs)"]
+  end
+```
 
 ---
 
@@ -16,9 +50,12 @@
   - **NotebookLM** (`google-notebooklm`)：新建/打开笔记本、上传本地 PDF/Markdown/TXT 或网页与 YouTube 链接、带引用问答、笔记沉淀与 Audio Overview（音频概览）生成。
   - **Google Colab** (`google-colab`)：切换 GPU/TPU 运行时（高效利用 Ultra 每月 2,000 CCU 额度）、运行单元格、提取输出，并在完成后自动断开运行时避免浪费算力。
   - **统一路由与状态总控** (`ai-ultra-hub`)：自动调度多工具串联流程，并在 `https://one.google.com` 或 Flow 内只读查询 AI Credits 与订阅状态。
+- **零依赖本地 MCP Server (`mcp-server/`)**：
+  - 支持标准 JSON-RPC 2.0 over stdio（同时兼容 `Content-Length` 帧与按行分隔的 JSON-RPC）。
+  - 提供驱动就绪探针、SHA-256 安全文件暂存、原子化 JSON 流水线状态机与 AI Credits / Colab CCU 消耗速率账本。
 - **双引擎无感驱动**：
   - **默认静默后台模式（Chrome Live）**：优先调用 `chrome-live-for-antigravity_chrome-live` MCP 工具，直接复用你已登录的本地 Chrome，在自动折叠的 `Live · Active` 后台标签组中执行操作，全程不抢占前台窗口焦点，并挂载聊天内联实时预览卡片。
-  - **开箱即用回退机制（Built-in Browser）**：当用户未安装 `chrome-live` 时，自动平滑回退至 Antigravity 内置 `browser` 子代理。
+  - **开箱即用回退机制（Built-in Browser）**：当用户未安装 `chrome-live` 或扩展未连接时，自动平滑回退至 Antigravity 内置 `browser` 子代理。
 - **严格安全边界**：
   - 绝不触碰任何支付、结账、套餐购买或取消页面（`/checkout`、`/pay`、`/billing`）。
   - 绝不绕过 Google 登录、2FA 或验证码（遇到验证会交还给用户手动完成）。
@@ -27,27 +64,52 @@
 
 ---
 
+## MCP 工具参考 (`google-ai-ultra-hub_mcp`)
+
+| 工具名 | 功能说明 | 关键参数 |
+|---|---|---|
+| `ultra_check_drivers` | 探测 Chrome Live (`127.0.0.1:28196/health`) 并返回 `chrome-live-ready` / `chrome-live-extension-disconnected` / `fallback-builtin-browser` 诊断结果 | `chromeLiveUrl?`, `timeoutMs?` |
+| `ultra_stage_asset` | 校验本地文件存在性、大小上限（默认 50MB）与扩展名（`image` / `document` / `any`），计算 SHA-256 并复制到 `~/.chrome-live-antigravity/uploads/<name>-<hash8><ext>` | `sourcePath`, `target?`, `allowedKind?`, `maxBytes?` |
+| `ultra_pipeline_create` | 创建持久化的多步骤工作流运行记录（如 `whisk_to_flow`、`notebooklm_to_colab`、`flow_batch`） | `workflow`, `title?`, `steps?`, `id?`, `metadata?` |
+| `ultra_pipeline_update` | 更新流水线步骤状态（`pending \| running \| completed \| failed`）、挂载产物路径、记录错误信息与重试计数 | `pipelineId`, `status`, `stepName?`, `stepIndex?`, `artifact?`, `error?`, `incrementRetry?` |
+| `ultra_pipeline_status` | 查询指定 `pipelineId` 详情或列出最近的工作流运行记录 | `pipelineId?`, `status?`, `workflow?`, `limit?` |
+| `ultra_quota_log` | 记录 `flow_credits` 或 `colab_ccu` 剩余快照并计算差值与小时消耗速率；省略 `remaining` 时仅返回汇总账本 | `kind?`, `remaining?`, `total?`, `note?`, `source?` |
+
+---
+
 ## 目录结构
 
 ```text
 google-ai-ultra-hub/
-├── plugin.json                 # Antigravity 插件清单
+├── .github/
+│   └── workflows/
+│       └── ci.yml                   # GitHub Actions CI（配置校验、Frontmatter 检查、单元测试）
+├── plugin.json                      # Antigravity 插件清单
+├── mcp_config.json                  # 本地 MCP Server 声明配置
 ├── assets/
-│   └── logo.svg                # 插件图标 (128x128 SVG)
+│   └── logo.svg                     # 插件图标 (128x128 SVG)
+├── mcp-server/
+│   ├── index.mjs                    # 零依赖 Node.js (>=20) MCP stdio 服务端入口
+│   └── lib/
+│       ├── assets.mjs               # 安全扩展名校验、SHA-256 与暂存拷贝
+│       ├── drivers.mjs              # Chrome Live 探针与驱动回退诊断
+│       └── store.mjs                # 原子化 state.json 持久化（流水线状态机与额度账本）
 ├── rules/
-│   └── AGENTS.md               # 常驻路由与安全规则
+│   └── AGENTS.md                    # 常驻路由与安全规则
 ├── skills/
-│   ├── ai-ultra-hub/SKILL.md   # 统一路由、AI Credits 查询与跨工具串联
-│   ├── google-flow/SKILL.md    # Google Flow 操作手册
-│   ├── google-whisk/SKILL.md   # Google Whisk 操作手册
-│   ├── google-notebooklm/SKILL.md # NotebookLM 操作手册
-│   └── google-colab/SKILL.md   # Google Colab GPU/CCU 操作手册
+│   ├── ai-ultra-hub/SKILL.md        # 统一路由、MCP 编排、AI Credits 查询与跨工具串联
+│   ├── google-flow/SKILL.md         # Google Flow 操作手册
+│   ├── google-whisk/SKILL.md        # Google Whisk 操作手册
+│   ├── google-notebooklm/SKILL.md   # NotebookLM 操作手册
+│   └── google-colab/SKILL.md        # Google Colab GPU/CCU 操作手册
 ├── scripts/
-│   ├── install.ps1             # Windows 一键安装脚本
-│   └── install.sh              # macOS / Linux 一键安装脚本
-├── README.md                   # 中文主文档
-├── README.en.md                # 英文文档
-├── LICENSE                     # MIT 许可证
+│   ├── install.ps1                  # Windows 一键安装脚本
+│   └── install.sh                   # macOS / Linux 一键安装脚本
+├── tests/
+│   └── mcp-server.test.mjs          # 基于 node:test 的自动化单元测试
+├── README.md                        # 中文主文档
+├── README.en.md                     # 英文文档
+├── LICENSE                          # MIT 许可证
 └── .gitignore
 ```
 
@@ -55,7 +117,9 @@ google-ai-ultra-hub/
 
 ## 一键安装
 
-安装脚本会幂等地将插件核心文件（`plugin.json`、`assets/`、`rules/`、`skills/`、`README.md`）复制到 `~/.gemini/config/plugins/google-ai-ultra-hub`（自动排除 `.git/` 与 `scripts/`）。
+> **前置要求**：本地需安装 **Node.js >= 20** 以运行 `google-ai-ultra-hub` 内置 MCP Server。
+
+安装脚本会幂等地将插件核心文件（`plugin.json`、`mcp_config.json`、`README.md`、`README.en.md`、`assets/`、`rules/`、`skills/`、`mcp-server/`）复制到 `~/.gemini/config/plugins/google-ai-ultra-hub`（自动排除 `.git/`、`scripts/`、`tests/` 与 `.github/`），并自动将已安装副本中的路径占位符替换为实际安装绝对路径。
 
 ### Windows (PowerShell)
 
@@ -90,11 +154,26 @@ bash ./scripts/install.sh
 
 ---
 
+## 本地开发与测试 (`node --test`)
+
+本项目保持**零外部 npm 依赖**，可直接使用 Node.js 内置测试运行器执行全部单元测试：
+
+```bash
+node --test tests/mcp-server.test.mjs
+```
+
+测试覆盖范围包括：
+- `stageAsset` 文件校验、SHA-256 计算与非法扩展名/超大文件拦截
+- `whisk_to_flow` 等流水线状态机完整生命周期（`pending -> running -> failed -> retry -> completed`）及跨进程磁盘持久化
+- `flow_credits` / `colab_ccu` 额度账本差值与每小时消耗速率计算
+- `checkDrivers` 针对本地 Mock HTTP 服务的三种驱动状态识别
+- 标准 MCP JSON-RPC 2.0（`initialize`、`ping`、`tools/list`、`tools/call`）及 `Content-Length` / 换行分隔双帧解析
+
+---
+
 ## 发布到 GitHub
 
-如果你想将该仓库托管到自己的 GitHub：
-
-1. 修改 `plugin.json` 中的 `"repository"` 字段为你的真实 GitHub 仓库地址，并更新 `README.md` / `README.en.md` 中的克隆地址。
+1. 修改 `plugin.json` 中的 `"repository"` 字段为你的真实 GitHub 仓库地址，并更新 `README.md` / `README.en.md` 中的克隆地址与 CI 徽章链接。
 2. 在 GitHub 创建一个新的空仓库（例如 `google-ai-ultra-hub`）。
 3. 在本地仓库目录执行推送：
 
