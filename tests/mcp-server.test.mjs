@@ -610,7 +610,7 @@ describe("index.mjs - MCP JSON-RPC 2.0 dispatch & dual stdio framing", () => {
     });
     assert.equal(initRes.id, 1);
     assert.equal(initRes.result.serverInfo.name, "google-ai-ultra-hub");
-    assert.equal(initRes.result.serverInfo.version, "0.2.5");
+    assert.equal(initRes.result.serverInfo.version, "0.3.0");
 
     const notifRes = await server.handleRpcMessage({
       jsonrpc: "2.0",
@@ -641,6 +641,10 @@ describe("index.mjs - MCP JSON-RPC 2.0 dispatch & dual stdio framing", () => {
       "ultra_family_usage_log",
       "ultra_prompt_fill",
       "ultra_prompt_save",
+      "ultra_queue_guard",
+      "ultra_collect_download",
+      "ultra_media_stitch",
+      "ultra_shot_eval",
     ]);
 
     // 1. ultra_check_drivers

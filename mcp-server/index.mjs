@@ -20,10 +20,11 @@ import {
   logQuota,
   updatePipelineStep,
 } from "./lib/store.mjs";
+import { dispatchV3Tool, V3_TOOLS } from "./lib/v3-tools.mjs";
 
 export const SERVER_INFO = {
   name: "google-ai-ultra-hub",
-  version: "0.2.5",
+  version: "0.3.0",
 };
 
 export const PROTOCOL_VERSION = "2024-11-05";
@@ -392,6 +393,7 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  ...V3_TOOLS,
 ];
 
 function jsonRpcSuccess(id, result) {
@@ -591,6 +593,10 @@ export function createServer(serverOptions = {}) {
         );
       }
       default: {
+        const v3Result = await dispatchV3Tool(name, safeArgs, storeOpts);
+        if (v3Result !== undefined) {
+          return v3Result;
+        }
         const err = new Error(`Unknown tool: ${name}`);
         err.code = "UNKNOWN_TOOL";
         throw err;

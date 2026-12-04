@@ -195,31 +195,45 @@ bash ./scripts/install.sh
 
 ## 本地开发与测试 (`node --test`)
 
-本项目保持**零外部 npm 依赖**，可直接使用 Node.js 内置测试运行器执行全部单元测试：
+本项目保持**零外部 npm 依赖**，可直接使用 Node.js 内置测试运行器执行全部单元测试与端到端测试：
 
 ```bash
-node --test tests/mcp-server.test.mjs
+node --test tests/*.test.mjs
 ```
-
-测试覆盖范围包括：
-- `stageAsset` 文件校验、源目录白名单（含 `ULTRA_HUB_ALLOWED_DIRS` 与路径穿越/符号链接拦截）、SHA-256 计算与非法扩展名/超大文件拦截
-- `whisk_to_flow` 等流水线状态机完整生命周期（`pending -> running -> failed -> retry -> completed`）、多进程 `state.json.lock` 并发写入串行化及过期锁自动恢复
-- `flow_credits` / `colab_ccu` 额度账本差值与每小时消耗速率计算
-- `checkDrivers` 针对本地 Mock HTTP 服务的驱动状态识别、`/api/health` HMAC-SHA256 请求头签名校验与代理环境变量绕过
-- 标准 MCP JSON-RPC 2.0（`initialize`、`ping`、`tools/list`、`tools/call`）及 `Content-Length` / 换行分隔双帧解析
 
 ---
 
-## 发布到 GitHub
+## 一键体验 MCP Playground Web Demo（零账号、零外部依赖）
 
-1. 修改 `plugin.json` 中的 `"repository"` 字段为你的真实 GitHub 仓库地址，并更新 `README.md` / `README.en.md` 中的克隆与 Release 下载地址。
-2. 在 GitHub 创建一个新的空仓库（例如 `google-ai-ultra-hub`）。
-3. 在本地仓库目录执行推送：
+无需安装 Chrome Live 或登录 Google 账号，即可一键启动可视化 **MCP Playground Web Demo**（默认 `http://127.0.0.1:8102`）。服务端通过 `child_process.spawn` 拉起独立沙箱 `mcp-server/index.mjs`（强制隔离 `ULTRA_HUB_STATE_DIR` / `ULTRA_HUB_STAGING_DIR` / `ULTRA_HUB_ALLOWED_DIRS`），并新增顶栏 **One-Click 60s Tour** 一键演示全链路：
 
-```bash
-git remote add origin https://github.com/onelastxuan/google-ai-ultra-hub.git
-git push -u origin main
+1. **60 秒一键演示流程**：Prompt 智能匹配（`赛博朋克`） → Pipeline 状态机（`fail → retry → complete`） → TCC Dry-Run 预检与 `Idempotency-Key` 提交/重放（0 重复扣费） → `U4` Chrome 断连 L2 草稿降级 → `kill_mcp` L1 自愈重启（`newPid !== oldPid` 且账本不丢） → 4 进程真并发 `state.json.lock` 压测（输出父进程/MCP/Worker PID 与 `EEXIST` 重试次数）。
+2. **启动方式**：`powershell -ExecutionPolicy Bypass -File .\run_demo.ps1` 或 `node demo/server.mjs --port 8102`（`/api/tool` 默认关闭，仅调试模式 `--unsafe-dev-tools` 开放沙箱白名单）。
+
+---
+
+## 生产级可靠性设计（故障分类 U1–U6 与 TCC 止损）
+
+```mermaid
+flowchart LR
+  REQ["请求预检 (Host/Origin/JSON/Dry-Run)"] --> TCC["TCC Phase 1: state.json 原子预留 + Idempotency-Key 落盘"]
+  TCC --> SIM["模拟上游 ultra_flow_submit_sim (is_simulated=true)"]
+  SIM -->|成功| COMMIT["TCC Phase 2: Commit 扣减 flow_credits + 审计"]
+  SIM -->|U4 Chrome 断连| DRAFT["L2 降级: 入队 pending_submissions (0 扣费/人工确认)"]
+  SIM -->|U6 超时/失败| REL["TCC Release 释放额度 + 连续3次失败触发熔断"]
+  MCP["MCP stdio 子进程"] -->|U3 崩溃| HEAL["L1 自愈重启 (60s 内最多3次, 超限 503 熔断)"]
 ```
+
+| 故障类 | 触发信号 | HTTP | 降级与止损策略 |
+|---|---|---|---|
+| `U1_INPUT` | `-32602` / 非法参数 / 幂等载荷冲突 | `400` / `422` | 不重试，统一错误信封返回 |
+| `U2_POLICY` | 非白名单工具 / `Host` DNS Rebinding / `Origin` / `415` / `413` | `403` / `415` / `413` | 严禁重试（`413` 带 `Connection: close`） |
+| `U3_TRANSPORT` | MCP 子进程死亡 / `EPIPE` | `503` | `L1` 自愈重启（60s ≤3 次，超限熔断） |
+| `U4_UPSTREAM` | Chrome Live 断连 (`chrome_disconnect`) | `200 + degraded` | `L2` 草稿暂存队列，绝不自动盲目补发扣积分 |
+| `U5_BUDGET` | 积分不足 / 连续失败熔断器开启 | `402` / `409` | `L3` 拒绝执行并附带预算/熔断报告 |
+| `U6_TIMEOUT` | 上游 / RPC 超时 | `504` | 仅携带幂等键的请求允许 `L0` 抖动重试 + TCC 释放 |
+
+> **30 秒面试讲稿**：Ultra Hub 的核心痛点是“AI 视频生成功耗积分不可逆”。我们在执行前做 Host/Origin 隔离与 Dry-Run 预算评估；执行中通过 TCC 两阶段预留（`state.json.lock` 内先 Reserve、成功 Commit、失败 Release）并将 `Idempotency-Key` 持久化到 `state.json`，实测即使 MCP 子进程被强杀触发 L1 自愈重启，重放同一 Key 依然 0 重复扣费；遇到 Chrome Live 断连则走 L2 草稿暂存，彻底杜绝无人值守误扣。
 
 ---
 

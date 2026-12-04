@@ -23,12 +23,13 @@ export const DEFAULT_STALE_LOCK_MS = 15000;
 
 /**
  * Resolve the persistence directory and state file path.
- * Reads ULTRA_HUB_DATA_DIR dynamically so tests can isolate state cleanly.
+ * Reads ULTRA_HUB_DATA_DIR (or ULTRA_HUB_STATE_DIR) dynamically so tests and demos can isolate state cleanly.
  */
 export function resolveStatePath(options = {}) {
   const dataDir =
     options.dataDir ||
     process.env.ULTRA_HUB_DATA_DIR ||
+    process.env.ULTRA_HUB_STATE_DIR ||
     path.join(os.homedir(), ".google-ai-ultra-hub");
   const resolvedDir = path.resolve(dataDir);
   return {
@@ -79,6 +80,9 @@ export async function withStateLock(fn, options = {}) {
       if (!err || (err.code !== "EEXIST" && err.code !== "EPERM")) {
         throw err;
       }
+      if (options.metrics) {
+        options.metrics.eexistRetries = (options.metrics.eexistRetries || 0) + 1;
+      }
 
       let isStale = false;
       try {
@@ -123,10 +127,12 @@ export async function withStateLock(fn, options = {}) {
       continue;
     }
 
+    const lockToken = crypto.randomBytes(8).toString("hex");
     try {
       try {
         const payload = JSON.stringify({
           pid: process.pid,
+          token: lockToken,
           createdAt: new Date().toISOString(),
         });
         await handle.writeFile(`${payload}\n`, "utf8");
@@ -135,7 +141,20 @@ export async function withStateLock(fn, options = {}) {
       }
       return await fn();
     } finally {
-      await fs.rm(lockPath, { force: true }).catch(() => {});
+      try {
+        const currentRaw = await fs.readFile(lockPath, "utf8");
+        const trimmed = currentRaw.trim();
+        if (!trimmed) {
+          await fs.rm(lockPath, { force: true }).catch(() => {});
+        } else {
+          const parsedLock = JSON.parse(trimmed);
+          if (parsedLock?.token === lockToken) {
+            await fs.rm(lockPath, { force: true }).catch(() => {});
+          }
+        }
+      } catch {
+        // Ignore ENOENT or another process's concurrent replacement.
+      }
     }
   }
 }
@@ -170,6 +189,9 @@ function normalizeState(raw) {
   if (Array.isArray(raw.familyUsage)) {
     base.familyUsage = raw.familyUsage;
   }
+  if (raw.demoControl && typeof raw.demoControl === "object" && !Array.isArray(raw.demoControl)) {
+    base.demoControl = raw.demoControl;
+  }
   return base;
 }
 
@@ -198,11 +220,18 @@ export async function saveState(state, options = {}) {
   );
   const payload = JSON.stringify(normalizeState(state), null, 2) + "\n";
   await fs.writeFile(tempFile, payload, "utf8");
-  try {
-    await fs.rename(tempFile, stateFile);
-  } catch (err) {
-    await fs.rm(tempFile, { force: true }).catch(() => {});
-    throw err;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      await fs.rename(tempFile, stateFile);
+      return stateFile;
+    } catch (err) {
+      if ((err?.code === "EPERM" || err?.code === "EBUSY") && attempt < 3) {
+        await sleep(15 * (attempt + 1));
+        continue;
+      }
+      await fs.rm(tempFile, { force: true }).catch(() => {});
+      throw err;
+    }
   }
   return stateFile;
 }

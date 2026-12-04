@@ -1,0 +1,58 @@
+{
+  "title": "Rainy Tokyo Ramen — 5-Shot Cinematic Demo (Stills -> Frame-Chained Video -> FFmpeg)",
+  "notes": "Demo manifest proving Character/Style Lock + Director Camera Grammar + Frame Chaining + Visual QA. Run `gflow auth login` once first, or execute step-by-step via Chrome Live + google-ai-ultra-hub v0.3.0.",
+  "budget": {
+    "maxCreditsPerShot": 25,
+    "expectedTotalCredits": "50-100 credits (stills are 0 video credits)"
+  },
+  "styleBible": {
+    "aspectRatio": "16:9",
+    "palette": "Warm tungsten amber interior contrasting against wet cyan-magenta Tokyo alley neon",
+    "lens": "35mm anamorphic lens, shallow depth of field, subtle film grain, natural rain soundscape"
+  },
+  "steps": [
+    {
+      "id": "still_01_chef_anchor",
+      "kind": "image",
+      "costCredits": 0,
+      "model": "nano2",
+      "prompt": "Cinematic 35mm anamorphic still of a weathered 60-year-old Japanese ramen master in a dark indigo apron, warm steam rising from a boiling cast-iron broth pot behind him, tiny wooden ramen counter in rainy Tokyo alley at midnight, warm tungsten practical lighting, shallow depth of field, ultra-detailed film texture, 16:9"
+    },
+    {
+      "id": "shot_01_alley_establishing",
+      "kind": "video",
+      "mode": "t2v",
+      "model": "omni-1.2-flash",
+      "duration": 4,
+      "prompt": "Slow dolly push-in down a narrow rain-slicked Tokyo alley at midnight toward a glowing noren curtain of a tiny wooden ramen shop, neon reflections shimmering on wet asphalt, warm amber light spilling onto rain puddles, subtle ambient rain and distant city hum, 35mm anamorphic cinema"
+    },
+    {
+      "id": "shot_02_chef_broth_pour",
+      "kind": "video",
+      "mode": "r2v",
+      "referenceFrom": "still_01_chef_anchor",
+      "model": "veo-lite",
+      "prompt": "Medium close-up of the same 60-year-old Japanese ramen master in dark indigo apron ladling steaming rich golden tonkotsu broth into a ceramic bowl, thick fragrant steam curling upward into warm tungsten backlight, subtle handheld camera drift, crisp sound of pouring broth and simmering pot"
+    },
+    {
+      "id": "shot_03_noodle_lift_macro",
+      "kind": "video",
+      "mode": "i2v",
+      "chainFrom": "shot_02_chef_broth_pour",
+      "model": "veo-lite",
+      "prompt": "Intimate slow-motion macro tracking shot as wooden chopsticks lift glossy ramen noodles and a soft-boiled ajitama egg from the steaming bowl, golden droplets catching warm amber rim light, shallow bokeh background of the cozy counter, gentle slurp and rain patter outside"
+    },
+    {
+      "id": "shot_04_window_rain_closing",
+      "kind": "video",
+      "mode": "t2v",
+      "model": "omni-1.2-flash",
+      "duration": 4,
+      "prompt": "Slow pull-back from the steaming ramen bowl resting on the worn cedar counter, rain streaks sliding down the misty glass window revealing soft cyan and magenta Tokyo alley bokeh outside, peaceful quiet closing mood, warm film grain"
+    }
+  ],
+  "postProcess": {
+    "qaThreshold": 7.0,
+    "stitchCommand": "ultra_media_stitch(action='concat_lossless', clipPaths=[...], outputPath='./out/rainy_tokyo_ramen_final.mp4')"
+  }
+}

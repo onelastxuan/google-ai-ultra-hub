@@ -19,3 +19,7 @@ uploads/
 
 # Build Artifacts
 tools/chrome-live-setup/dist/
+
+# Local Personal Scripts & Generated Exports
+docs/*.docx
+scripts/sync_codex_family_ui.py

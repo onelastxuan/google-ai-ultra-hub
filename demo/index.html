@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Google AI Ultra Hub · MCP Playground</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-mark">U</div>
+      <div>
+        <h1>Google AI Ultra Hub <span class="tag">MCP Playground</span></h1>
+        <p class="subtitle">Zero-Dependency Local MCP Server · Real stdio JSON-RPC 2.0 Sandbox</p>
+      </div>
+    </div>
+    <div class="status-pills" id="healthPills">
+      <span class="pill pill-warn" id="mcpStatusPill">Connecting MCP stdio...</span>
+      <span class="pill" id="toolsCountPill">Tools: -</span>
+      <span class="pill mono" id="sandboxPill" title="Isolated ULTRA_HUB_DATA_DIR">Sandbox: -</span>
+      <button class="btn btn-accent btn-sm" id="runTourBtn" type="button">One-Click 60s Tour</button>
+      <button class="btn btn-ghost btn-sm" id="refreshAllBtn" type="button">Refresh</button>
+    </div>
+  </header>
+  <div id="tourStatus" class="tour-banner">Ready. Click "One-Click 60s Tour" to run Prompt Fill &rarr; Pipeline &rarr; TCC Idempotency &rarr; U4 Degrade &rarr; L1 MCP Self-Heal &rarr; Multi-Process Lock Stress.</div>
+
+  <main class="grid-layout">
+    <!-- 1. Tools Explorer -->
+    <section class="card card-tall" id="toolsCard">
+      <div class="card-head">
+        <div>
+          <h2>1. MCP Tools &amp; Schema <span class="badge">tools/list</span></h2>
+          <p class="muted">Real-time discovery over stdio JSON-RPC 2.0 (filesystem tools disabled on HTTP)</p>
+        </div>
+        <button class="btn btn-sm" id="reloadToolsBtn" type="button">Reload</button>
+      </div>
+      <div class="tools-split">
+        <div class="tool-list" id="toolList"></div>
+        <div class="schema-viewer">
+          <div class="schema-header">
+            <strong id="selectedToolName">Select a tool</strong>
+            <span class="muted" id="selectedToolDesc">Click any MCP tool to inspect inputSchema</span>
+          </div>
+          <pre class="code-box" id="toolSchemaBox">{}</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Interactive Prompt Auto-Fill -->
+    <section class="card" id="promptCard">
+      <div class="card-head">
+        <div>
+          <h2>2. Prompt Auto-Fill <span class="badge">ultra_prompt_fill</span></h2>
+          <p class="muted">Curated Veo 3 Video &amp; Nano Banana Image slot filler</p>
+        </div>
+      </div>
+      <form id="promptForm" class="form-grid">
+        <label>Mode
+          <select id="promptMode">
+            <option value="">All Modes (自动判断 Video/Image)</option>
+            <option value="video">Video (Veo 3 / Omni)</option>
+            <option value="image">Image (Nano Banana 2.1)</option>
+          </select>
+        </label>
+        <label>Category
+          <select id="promptCategory"></select>
+        </label>
+        <label>Aspect Ratio
+          <select id="promptAspect">
+            <option value="">Template Default</option>
+            <option value="16:9">16:9</option>
+            <option value="9:16">9:16</option>
+            <option value="3:4">3:4</option>
+            <option value="1:1">1:1</option>
+          </select>
+        </label>
+        <label>Query / Keywords
+          <input id="promptQuery" type="text" placeholder="e.g. 赛博朋克 雨夜 / 旅游 / 海报" />
+        </label>
+        <label class="span-2">Slot Overrides (JSON)
+          <textarea id="promptSlots" rows="2" placeholder='{"subject":"a silver robot barista","location":"rainy Tokyo alley"}'></textarea>
+        </label>
+        <div class="actions span-2">
+          <button class="btn btn-primary" type="submit">Fill Prompt via MCP</button>
+          <button class="btn btn-ghost" id="copyPromptBtn" type="button">Copy Prompt</button>
+        </div>
+      </form>
+      <div id="promptResult" class="result-box">
+        <div class="meta-row" id="promptMeta"></div>
+        <pre class="code-box" id="promptOutput">Click "Fill Prompt via MCP" to test real auto-fill.</pre>
+      </div>
+    </section>
+
+    <!-- 3. Pipeline State Machine -->
+    <section class="card" id="pipelineCard">
+      <div class="card-head">
+        <div>
+          <h2>3. Pipeline State Machine <span class="badge">create / update / status</span></h2>
+          <p class="muted">Persisted lifecycle: pending &rarr; running &rarr; failed &rarr; retry &rarr; completed</p>
+        </div>
+        <label class="inline-label muted"><input id="showStressPipelines" type="checkbox" /> Show stress_*</label>
+      </div>
+      <form id="pipelineForm" class="inline-form">
+        <select id="pipelineWorkflow">
+          <option value="whisk_to_flow">whisk_to_flow</option>
+          <option value="notebooklm_to_colab">notebooklm_to_colab</option>
+          <option value="flow_batch">flow_batch</option>
+        </select>
+        <input id="pipelineTitle" type="text" placeholder="Run title (e.g. Cyberpunk Ramen Demo)" />
+        <button class="btn btn-primary" type="submit">Create Pipeline</button>
+      </form>
+      <div id="pipelineList" class="pipeline-list"></div>
+    </section>
+
+    <!-- 4. Quota Ledger -->
+    <section class="card" id="quotaCard">
+      <div class="card-head">
+        <div>
+          <h2>4. Quota Ledger &amp; Burn Rate <span class="badge">ultra_quota_log</span></h2>
+          <p class="muted">Track AI Credits &amp; Colab CCU snapshots (isolated from stress sub-sandbox)</p>
+        </div>
+      </div>
+      <form id="quotaForm" class="form-grid">
+        <label>Metric Kind
+          <select id="quotaKind">
+            <option value="flow_credits">flow_credits (AI Credits)</option>
+            <option value="colab_ccu">colab_ccu (Colab CCUs)</option>
+          </select>
+        </label>
+        <label>Remaining
+          <input id="quotaRemaining" type="number" min="0" step="1" value="950" required />
+        </label>
+        <label>Total Cap
+          <input id="quotaTotal" type="number" min="0" step="1" value="1000" />
+        </label>
+        <label>Note
+          <input id="quotaNote" type="text" placeholder="e.g. After Veo 16:9 shot" />
+        </label>
+        <div class="actions span-2">
+          <button class="btn btn-primary" type="submit">Log Snapshot</button>
+          <button class="btn btn-ghost" id="quotaSeedBtn" type="button">Simulate -150 Burn</button>
+        </div>
+      </form>
+      <div class="kpi-grid" id="quotaKpis"></div>
+    </section>
+
+    <!-- 5. Concurrent Lock Stress Test -->
+    <section class="card" id="stressCard">
+      <div class="card-head">
+        <div>
+          <h2>5. Multi-Process Lock Stress Test <span class="badge">state.json.lock</span></h2>
+          <p class="muted">HTTP parent + stress MCP child + 2 OS workers contend in isolated sub-sandbox</p>
+        </div>
+      </div>
+      <div class="inline-form">
+        <label class="inline-label">Concurrency (N):
+          <input id="stressCount" type="number" min="2" max="30" value="12" />
+        </label>
+        <button class="btn btn-accent" id="runStressBtn" type="button">Run Multi-Process Lock Stress</button>
+      </div>
+      <div id="stressResult" class="stress-box">
+        <span class="muted">Ready. Click the button above to contend across 4 OS processes.</span>
+      </div>
+    </section>
+
+    <!-- 6. Chaos & TCC Cost Guard -->
+    <section class="card" id="chaosCard">
+      <div class="card-head">
+        <div>
+          <h2>6. Chaos &amp; TCC Cost Guard <span class="badge badge-sim">模拟上游</span> <span class="badge">U1-U6</span></h2>
+          <p class="muted">Dry-Run budget check, TCC Reserve/Commit/Release, persistent Idempotency-Key &amp; L1-L3 degrade</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn btn-sm" id="chaosChromeBtn" type="button">Chrome Disconnect (U4)</button>
+        <button class="btn btn-sm" id="chaosTimeoutBtn" type="button">Upstream Timeout (U6)</button>
+        <button class="btn btn-sm" id="chaosQuotaBtn" type="button">No Credits (U5)</button>
+        <button class="btn btn-sm" id="chaosFlakyBtn" type="button">Flaky L0 Retry</button>
+        <button class="btn btn-danger btn-sm" id="chaosKillMcpBtn" type="button">Kill MCP Child (L1)</button>
+        <button class="btn btn-ghost btn-sm" id="chaosResetBtn" type="button">Reset Chaos</button>
+      </div>
+      <div class="kpi-grid" id="flowControlKpis"></div>
+      <div class="form-grid">
+        <label>Pipeline ID <input id="flowPipelineId" type="text" value="flow_demo" /></label>
+        <label>Shots &times; Unit Credits
+          <div class="inline-form">
+            <input id="flowShots" type="number" min="1" max="20" value="1" style="width:70px;" />
+            <input id="flowUnitCredits" type="number" min="1" max="500" value="48" style="width:90px;" />
+          </div>
+        </label>
+        <label class="span-2">Idempotency-Key (persisted in state.json)
+          <div class="inline-form">
+            <input id="flowIdemKey" type="text" />
+            <button class="btn btn-ghost btn-sm" id="flowNewKeyBtn" type="button">New Key</button>
+            <button class="btn btn-sm" id="flowDryRunBtn" type="button">Dry-Run 预检</button>
+            <button class="btn btn-primary btn-sm" id="flowSubmitBtn" type="button">Submit via TCC</button>
+          </div>
+        </label>
+      </div>
+      <div id="flowSubmitResult"></div>
+      <div>
+        <div class="muted" style="margin-bottom:4px;">L2 Pending Drafts (Chrome Disconnect Queue — manual confirm only)</div>
+        <div id="pendingDraftsBox" class="stress-box"></div>
+      </div>
+      <div>
+        <div class="muted" style="margin-bottom:4px;">Recent TCC / Fault Audit Ledger</div>
+        <div id="auditLedgerBox" class="stress-box"></div>
+      </div>
+    </section>
+
+    <!-- Live Trace -->
+    <section class="card card-wide" id="traceCard">
+      <div class="card-head">
+        <div>
+          <h2>Live HTTP &harr; MCP stdio Trace</h2>
+          <p class="muted" id="rpcFramesBox">Real JSON-RPC 2.0 frame timings appear here after requests</p>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="clearTraceBtn" type="button">Clear</button>
+      </div>
+      <pre class="code-box trace-box" id="traceLog"></pre>
+    </section>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
